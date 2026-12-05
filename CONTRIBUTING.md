@@ -4,7 +4,7 @@ This repository is MIT licensed. Copyright (c) 2026 Alan. The seeded agency, Har
 
 ## Setup
 
-Use Node.js 22 and PostgreSQL 16.
+Use Node.js 26 and PostgreSQL 16.
 
 ```bash
 cp .env.example .env

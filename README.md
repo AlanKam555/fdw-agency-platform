@@ -13,7 +13,7 @@ This software is not legal advice. Operators must verify Ministry of Manpower ru
 
 ## Quick start
 
-Use Node.js 22 and PostgreSQL 16. Every value in [`.env.example`](.env.example) is empty or a documented local placeholder.
+Use Node.js 26 and PostgreSQL 16. Every value in [`.env.example`](.env.example) is empty or a documented local placeholder.
 
 ### Docker
 

@@ -4,10 +4,30 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Specific groups are listed first. A dependency is assigned to the
+      # first matching group, so these stay together across major bumps
+      # instead of being absorbed by the minor-and-patch group.
+      ai-sdk:
+        patterns:
+          - "ai"
+          - "@ai-sdk/*"
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
   - package-ecosystem: docker
     directory: /
     schedule:

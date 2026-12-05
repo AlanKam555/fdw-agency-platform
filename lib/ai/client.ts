@@ -1,4 +1,4 @@
-import { generateObject } from "ai";
+import { generateText, Output } from "ai";
 import type { ZodType } from "zod";
 import { recordUsage, reserveBudget, settleBudget } from "@/lib/ai/budget";
 import { estimateCostMicro } from "@/lib/ai/pricing";
@@ -90,15 +90,16 @@ export async function generateStructured<T>(options: {
         const started = Date.now();
         const modelName = providerModel(provider);
         try {
-          const generated = await generateObject({
+          const generated = await generateText({
             model: languageModelFor(provider),
-            schema: options.schema,
-            system: options.system,
+            output: Output.object({ schema: options.schema }),
+            instructions: options.system,
             prompt: options.prompt,
             temperature: 0.2,
             maxRetries: 0,
             abortSignal: AbortSignal.timeout(timeoutMs()),
           });
+          const object = generated.output;
           const tokens = readUsage(generated.usage);
           actualMicro = estimateCostMicro({
             provider,
@@ -119,7 +120,7 @@ export async function generateStructured<T>(options: {
             actorId: options.actorId,
             kind: "chat",
           });
-          return { object: generated.object, model: modelName };
+          return { object, model: modelName };
         } catch (error) {
           await recordUsage({
             feature: options.feature,

@@ -30,15 +30,15 @@
     "@fastify/busboy": "3.2.2"
   },
   "dependencies": {
-    "@ai-sdk/amazon-bedrock": "^3.0.148",
+    "@ai-sdk/amazon-bedrock": "^5.0.155",
     "@ai-sdk/anthropic": "^2",
-    "@ai-sdk/google": "^2",
+    "@ai-sdk/google": "^4.0.133",
     "@ai-sdk/openai": "^2",
     "@aws-sdk/client-s3": "^3.940.0",
     "@aws-sdk/client-ses": "^3.1178.0",
     "@aws-sdk/s3-request-presigner": "^3.940.0",
     "@prisma/client": "6.19.3",
-    "ai": "^5",
+    "ai": "^7.1.1",
     "bcryptjs": "^2.4.3",
     "dotenv": "^17.2.3",
     "next": "16.4.6",
@@ -65,6 +65,6 @@
     "tailwindcss": "4.3.3",
     "tsx": "^4.20.6",
     "typescript": "^5",
-    "vitest": "3.2.4"
+    "vitest": "^5.1.2"
   }
 }

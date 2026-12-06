@@ -25,6 +25,6 @@ npm run secrets:reencrypt
 
 That rewrites passport, FIN, medical, and NRIC values to the active field key, and TOTP secrets to `TOTP_ENCRYPTION_KEY`. It prints counts, not the values.
 
-Docker Compose leaves the secret variables empty. When `NODE_ENV` is not `production`, `secrets-init` writes random values to a volume and the app process loads them before `next start`. Setting `NODE_ENV=production` skips that file. A published default in the environment is not replaced, and the process exits.
+Docker Compose leaves the secret variables empty and defaults `NODE_ENV` to `production`. The image does the same. In production the dev-secret file is skipped and the process exits when a required secret is missing, short, or a published example. Set `NODE_ENV=development` for a local demo. Then `secrets-init` writes random values to a volume and the app process loads them before `next start`. A published default in the environment is not replaced.
 
 Migrations are a separate Compose service. The app container does not run them on start.

@@ -35,6 +35,7 @@ RUN npm ci --omit=dev && npm cache clean --force \
     node_modules/postgres
 
 FROM base AS builder
+ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npx prisma generate && npm run build
@@ -43,6 +44,7 @@ FROM builder AS migrate
 CMD ["npx", "prisma", "migrate", "deploy"]
 
 FROM base AS runner
+ENV NODE_ENV=production
 ENV PORT=3000
 # next start is invoked with node. The npm CLI and its dependency tree are not needed at runtime.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx

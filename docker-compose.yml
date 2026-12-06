@@ -21,7 +21,7 @@ services:
       target: runner
     user: "0:0"
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
     volumes:
       - devsecrets:/data
     command: ["node", "scripts/init-dev-secrets.mjs"]
@@ -43,9 +43,9 @@ services:
       target: migrate
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/harbourlight?schema=public
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       SEED_DEMO: ${SEED_DEMO:-false}
-      BCRYPT_COST: ${BCRYPT_COST:-4}
+      BCRYPT_COST: ${BCRYPT_COST:-12}
     volumes:
       - devsecrets:/data
     depends_on:
@@ -60,12 +60,12 @@ services:
       context: .
       target: runner
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/harbourlight?schema=public
       # Empty on purpose. Local compose fills these from the dev secrets volume
       # only when NODE_ENV is not production. Set real values for any shared host.
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       AUTH_SECRET: ${AUTH_SECRET:-}
       FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
       FIELD_ENCRYPTION_KEY_ID: ${FIELD_ENCRYPTION_KEY_ID:-}
@@ -75,8 +75,8 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       EMAIL_DRIVER: console
       REMINDERS_SEND: "false"
-      # Local demo cost. Production must use 12.
-      BCRYPT_COST: ${BCRYPT_COST:-4}
+      # Production cost. A local demo sets BCRYPT_COST=4.
+      BCRYPT_COST: ${BCRYPT_COST:-12}
       RATE_LIMIT_DRIVER: memory
       # Empty follows the environment default: dry run outside production,
       # enforce when NODE_ENV=production. Set RETENTION_ENFORCE=false to opt out.

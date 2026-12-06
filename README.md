@@ -18,13 +18,13 @@ Use Node.js 26 and PostgreSQL 16. Every value in [`.env.example`](.env.example) 
 ### Docker
 
 ```bash
-docker compose up --build
+NODE_ENV=development BCRYPT_COST=4 docker compose up --build
 ```
 
-Open http://localhost:3000. Postgres keeps its data in the `pgdata` volume. Compose runs migrations in a separate `migrate` service before the app starts. The app container does not migrate on startup. See [docs/deploy.md](docs/deploy.md). Compose starts a private MinIO bucket for documents. The image is a Chainguard MinIO build, because `minio/minio` is no longer anonymously pullable. To load the fictional Harbourlight accounts as well:
+Open http://localhost:3000. The app port is published on `127.0.0.1` only. Postgres is not published. Postgres keeps its data in the `pgdata` volume. Compose runs migrations in a separate `migrate` service before the app starts. The app container does not migrate on startup. See [docs/deploy.md](docs/deploy.md). Compose starts a private MinIO bucket for documents. The image is a Chainguard MinIO build, because `minio/minio` is no longer anonymously pullable. Compose defaults to `NODE_ENV=production`, which refuses to boot without real secrets. The command above opts into the local secret generator. To load the fictional Harbourlight accounts as well:
 
 ```bash
-SEED_DEMO=true docker compose up --build
+NODE_ENV=development BCRYPT_COST=4 SEED_DEMO=true docker compose up --build
 ```
 
 Do not set `SEED_DEMO=true` on a database that holds real people. The demo password is `Harbourlight-Dev-1`.

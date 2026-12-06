@@ -102,7 +102,7 @@ Confirm them against the agency's own retention schedule and current PDPC guidan
 
 ## Choosing a host
 
-The process binds to `0.0.0.0` and `PORT` (default 3000). The slim runtime image does not include the Prisma CLI. Run `npm run migrate` where the CLI is installed, or use the image target `migrate`. Prefer a Singapore region (`ap-southeast-1`, or the host's Singapore / `sin` region) for Postgres, the bucket, Redis, and the app.
+The process inside the container binds to `0.0.0.0` and `PORT` (default 3000). The Compose file publishes that port on `127.0.0.1` only. Postgres is not published. MinIO is published on `127.0.0.1`. There is no Redis service in this file. Put a reverse proxy on the host if the app should be reachable beyond the machine. The runtime image defaults to `NODE_ENV=production`. The slim runtime image does not include the Prisma CLI. Run `npm run migrate` where the CLI is installed, or use the image target `migrate`. Prefer a Singapore region (`ap-southeast-1`, or the host's Singapore / `sin` region) for Postgres, the bucket, Redis, and the app.
 
 ## Docker Compose on a VPS
 

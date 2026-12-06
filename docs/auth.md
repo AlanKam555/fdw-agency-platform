@@ -14,6 +14,20 @@ Public registration creates employer and helper accounts only. Those accounts ca
 
 Recovery codes issued by this version stay valid when `AUTH_SECRET` rotates, because the MAC uses the field encryption key. Codes issued before this version still match the previous `AUTH_SECRET` until that value changes. After a rotation, ask those users to generate new codes.
 
+## Password reset
+
+Anyone can ask for a reset link at `/forgot-password`. The acknowledgement is the same whether or not the address exists, and the handler waits out `PASSWORD_RESET_FLOOR_MS` (default 250) before it answers. Requests are limited per IP (`PASSWORD_RESET_IP_LIMIT`, default 20 per 15 minutes) and per address (`PASSWORD_RESET_ACCOUNT_LIMIT`, default 3 per hour). The address bucket is an HMAC (`password-reset` key), not the address and not a plain hash. The form uses the same honeypot and `BOT_PROTECTION` check as registration.
+
+The link is 32 random bytes, base64url, carried in the URL fragment (`/reset-password#…`). The page reads the fragment, removes it from the address bar, and posts it. Reset pages send `Referrer-Policy: no-referrer` and `Cache-Control: private, no-store`. Only the SHA-256 hash is stored. A new link marks older unused links for that person as used. A link lasts `PASSWORD_RESET_MINUTES` (default 30, clamped 5–1440) and works once. Comparison uses `timingSafeEqual`. The token is not written to logs.
+
+If the account has an authenticator, the new password is refused until a current TOTP code or an unused recovery code is accepted. Those checks use the existing `mfa-user` buckets. Reset does not clear the authenticator, the secret, or recovery codes. A failed code leaves the link unused.
+
+A successful reset checks the existing password rule (10 to 72 characters, with an upper-case letter, a lower-case letter, and a number), replaces the bcrypt hash, revokes every session, and writes `auth.password_reset` with `emailDigest` and whether MFA was used. No password and no token are stored. A `password_changed` message is sent when the mailer accepts it. If the address was not confirmed yet, the reset marks it confirmed, because the person opened the mailbox.
+
+In production the feature stays off, with a startup warning and no crash, until `EMAIL_DRIVER` is `smtp` (with `SMTP_HOST`, `SMTP_PORT`, and `EMAIL_FROM`), `resend`, or `ses`. The console driver does not count as delivery. `PASSWORD_RESET_ALLOW_CONSOLE=true` turns it on anyway and warns that mail is not delivered. Leave that unset in production. `PASSWORD_RESET_ENABLED=false` forces it off even when a mailer is configured. Outside production the console driver is enough.
+
+An administrator can email a link to another staff or admin account from the user page (`send_password_reset`). The action is audited as `auth.password_reset_issued` with `via: admin`. An administrator cannot email a link to their own account. The direct "set password" action is unchanged. Spent and expired reset rows older than 24 hours are deleted by the retention job, including on a dry run.
+
 ## Clerk-ready boundary
 
 All route checks go through `requireUser` (pages) or `guardRequest` (API). Both resolve the session row and then read `sub`, `role`, and `name` from the user record. Replacing the cookie signer with Clerk means:

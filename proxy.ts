@@ -9,10 +9,19 @@ import { CSRF_COOKIE } from "@/lib/security/csrf";
 import { logEvent } from "@/lib/log";
 import type { Role } from "@/lib/security/rbac";
 
-const OPEN_WHEN_DISABLED = new Set(["/login", "/register", "/forbidden"]);
+const OPEN_WHEN_DISABLED = new Set(["/login", "/register", "/forbidden", "/forgot-password", "/reset-password"]);
 
-function applyCsp(response: NextResponse, csp: string, csrf: { token: string; existing: boolean }) {
+function applyCsp(
+  response: NextResponse,
+  csp: string,
+  csrf: { token: string; existing: boolean },
+  path: string,
+) {
   response.headers.set("Content-Security-Policy", csp);
+  if (path === "/forgot-password" || path === "/reset-password") {
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("Cache-Control", "private, no-store");
+  }
   const hsts = hstsValue();
   if (hsts) response.headers.set("Strict-Transport-Security", hsts);
   if (!csrf.existing) {
@@ -54,7 +63,7 @@ export async function proxy(request: NextRequest) {
     if (path.startsWith("/api/")) {
       const response = NextResponse.json({ error: "Sign in required." }, { status: 401 });
       response.cookies.set(SESSION_COOKIE, "", clearSessionCookieOptions());
-      return applyCsp(response, csp, csrf);
+      return applyCsp(response, csp, csrf, path);
     }
     if (!OPEN_WHEN_DISABLED.has(path)) {
       const url = request.nextUrl.clone();
@@ -62,7 +71,7 @@ export async function proxy(request: NextRequest) {
       url.searchParams.set("next", path);
       const response = NextResponse.redirect(url);
       response.cookies.set(SESSION_COOKIE, "", clearSessionCookieOptions());
-      return applyCsp(response, csp, csrf);
+      return applyCsp(response, csp, csrf, path);
     }
   }
 
@@ -92,7 +101,7 @@ export async function proxy(request: NextRequest) {
   if (disabled || stale) {
     response.cookies.set(SESSION_COOKIE, "", clearSessionCookieOptions());
   }
-  return applyCsp(response, csp, csrf);
+  return applyCsp(response, csp, csrf, path);
 }
 
 export const config = {

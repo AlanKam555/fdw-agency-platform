@@ -4,6 +4,8 @@ import { PrismaClient } from "../generated/prisma/client";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
+let prismaSingleton = globalForPrisma.prisma;
+
 function createPrismaClient() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -33,8 +35,23 @@ function createPrismaClient() {
   });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+function prismaClient(): PrismaClient {
+  if (prismaSingleton) return prismaSingleton;
+  prismaSingleton = createPrismaClient();
+  if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prismaSingleton;
+  return prismaSingleton;
 }
+
+// Next.js loads route modules while collecting page data, including `next build`
+// in Docker where DATABASE_URL is unset. The client is created on first use,
+// which matches Prisma 6 (the constructor did not connect or require the URL).
+export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    // A `then` of undefined keeps the proxy from being treated as a thenable
+    // while Next is still loading the module and has no database URL.
+    if (prop === "then") return undefined;
+    const client = prismaClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});

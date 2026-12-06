@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start --hostname 0.0.0.0",
-    "demo": "prisma migrate deploy && tsx prisma/seed.ts",
+    "demo": "prisma generate && prisma migrate deploy && tsx prisma/seed.ts",
     "lint": "eslint",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "prisma generate && vitest run",
@@ -17,7 +17,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "prisma generate && tsx prisma/seed.ts",
     "migrate": "prisma migrate deploy",
     "secrets:generate": "node scripts/secrets-generate.mjs",
     "secrets:reencrypt": "tsx scripts/reencrypt-fields.ts"

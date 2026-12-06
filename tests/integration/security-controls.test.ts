@@ -142,6 +142,13 @@ describe("sign-in protection", () => {
       last = await attempt({ email: staffEmail, password: "wrong-password" });
     }
     expect(last.status).toBe(401);
+    const failed = await prisma.auditLog.findFirst({
+      where: { action: "auth.login_failed", entityId: staff.id },
+      orderBy: { createdAt: "desc" },
+    });
+    const failedMeta = JSON.stringify(failed?.metadata);
+    expect(failedMeta).not.toContain(staffEmail);
+    expect(failedMeta).toContain("emailDigest");
     const lockedBody = await last.json();
     expect(lockedBody.error).toBe("Invalid email or password.");
     const still = await attempt({ email: staffEmail, password });

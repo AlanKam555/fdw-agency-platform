@@ -4,6 +4,7 @@ import { JsonForm } from "@/components/json-form";
 import { requireUser } from "@/lib/auth/current";
 import { brand } from "@/config/brand";
 import { retentionMode } from "@/lib/privacy/retention";
+import { assignmentRequired } from "@/lib/security/access-control";
 import { activeRateLimitDriver } from "@/lib/security/rate-limit";
 import { agencyProfile } from "@/lib/services/agency";
 import { momRules } from "@/config/mom-rules";
@@ -39,7 +40,7 @@ export default async function SettingsPage() {
           That list is an operator assertion. This app cannot see the vendor dashboard. PII minimisation is {process.env.AI_PII_MINIMISATION === "false" ? "off" : "on"}.
         </p>
         <p>
-          Staff assignment gate: {process.env.STAFF_ASSIGNMENT_REQUIRED === "true" ? "on" : "off"}.
+          Staff assignment gate: {assignmentRequired() ? "on" : "off"}. Set STAFF_ASSIGNMENT_REQUIRED=false to opt out. Admins are exempt.
         </p>
         <p>
           Sessions last at most {sessions.absoluteHours} hours. Staff idle timeout is {sessions.staffIdleMinutes} minutes. Employer and helper idle timeout is {sessions.portalIdleMinutes} minutes. Revoked sessions are deleted after {sessions.revokedRetentionHours} hours. Expired sessions are deleted on the retention run.

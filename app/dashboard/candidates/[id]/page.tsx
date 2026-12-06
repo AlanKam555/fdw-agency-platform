@@ -131,7 +131,7 @@ export default async function CandidateDetailPage({
         <section className="card p-5">
           <h2 className="text-2xl">Assign a staff member</h2>
           <p className="mt-2 text-sm">
-            Used only when STAFF_ASSIGNMENT_REQUIRED is on. Admins can still open every file.
+            Staff can open sensitive fields and documents only for helpers assigned here. Admins can still open every file. Set STAFF_ASSIGNMENT_REQUIRED=false to turn the gate off.
           </p>
           <JsonForm action={`/api/staff/candidates/${candidate.id}/assign`} submitLabel="Assign">
             <label className="label">

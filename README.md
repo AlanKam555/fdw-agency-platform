@@ -157,7 +157,7 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `AI_PII_MINIMISATION` | Default on. Set `false` to send unredacted notes to a provider |
 | `AI_REQUIRE_ZERO_RETENTION` | Default false. `true` allows only providers listed in `AI_ZERO_RETENTION_PROVIDERS` |
 | `AI_ZERO_RETENTION_PROVIDERS` | Comma-separated provider ids the operator asserts are configured for zero retention |
-| `STAFF_ASSIGNMENT_REQUIRED` | Default false. `true` limits staff file access to assigned candidates. Admins are exempt |
+| `STAFF_ASSIGNMENT_REQUIRED` | Default on (unset counts as on). `false` opts out and logs a warning. When on, staff can reveal helper files and household NRIC only for assigned helpers. Admins are exempt |
 | `REVEAL_HOURLY_QUOTA` / `REVEAL_DAILY_QUOTA` | Sensitive-field reveals per staff user. Defaults 15 and 40 |
 | `DOWNLOAD_HOURLY_QUOTA` / `DOWNLOAD_DAILY_QUOTA` | Document downloads per staff user. Defaults 30 and 80 |
 | `ALERT_WEBHOOK_URL` | Optional Slack or generic webhook for quota, MFA, and lockout anomalies |

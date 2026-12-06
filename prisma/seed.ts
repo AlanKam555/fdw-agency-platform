@@ -160,8 +160,9 @@ async function main() {
     },
   ];
 
+  const seededCandidateIds: string[] = [];
   for (const helper of helpers) {
-    await prisma.candidate.create({
+    const seeded = await prisma.candidate.create({
       data: {
         userId: helper.userId,
         fullName: helper.fullName,
@@ -198,6 +199,12 @@ async function main() {
           },
         },
       },
+    });
+    seededCandidateIds.push(seeded.id);
+  }
+  if (seededCandidateIds.length) {
+    await prisma.staffAssignment.createMany({
+      data: seededCandidateIds.map((candidateId) => ({ staffId: staff.id, candidateId })),
     });
   }
 

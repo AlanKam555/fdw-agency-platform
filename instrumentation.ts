@@ -5,7 +5,9 @@ export async function register() {
   const { assertStorageReady } = await import("./lib/storage/files");
   const { assertProductionSecrets } = await import("./lib/security/secrets");
   const { warnIfRetentionDisabled } = await import("./lib/privacy/retention-mode");
+  const { assignmentRequired } = await import("./lib/security/access-control");
   assertProductionSecrets();
   assertStorageReady();
   warnIfRetentionDisabled();
+  assignmentRequired();
 }

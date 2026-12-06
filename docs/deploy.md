@@ -60,6 +60,10 @@ See [auth.md](auth.md). Defaults:
 
 `RATE_LIMIT_DRIVER` defaults to `memory`, which is per process. More than one app instance needs `upstash` (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) or `redis` (`REDIS_URL`). Otherwise each instance keeps its own sign-in failure count.
 
+## Staff assignment
+
+`STAFF_ASSIGNMENT_REQUIRED` is on when it is unset. `false`, `0`, or `off` turns the gate off and logs `access.assignment_opt_out` once. While the gate is on, a staff account can reveal a helper's passport, FIN, or medical notes, and can download that helper's documents, only after an administrator assigns the helper. Household NRIC is allowed only when that staff member is assigned to a helper who is shortlisted, interviewing, or matched with the household. Administrators are not limited by assignment. Desk lists are not filtered by assignment.
+
 ## Bot protection and jobs
 
 `BOT_PROTECTION` is `off`, `turnstile`, or `hcaptcha`. When a provider is selected, the form fails closed if the provider secret is missing or the check fails.

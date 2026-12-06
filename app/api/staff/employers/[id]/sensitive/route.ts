@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { decryptString } from "@/lib/crypto/field-encryption";
 import { guardRequest, json, parseBody } from "@/lib/http/api";
-import { assertQuota, reasonMetadata, revealQuota } from "@/lib/security/access-control";
+import { assertEmployerAssignment, assertQuota, reasonMetadata, revealQuota } from "@/lib/security/access-control";
 import { sensitiveRevealSchema } from "@/lib/validation/schemas";
 
 export async function POST(
@@ -17,6 +17,13 @@ export async function POST(
   if (!parsed.success) return json({ error: "Choose a field and write a short reason." }, 400);
   if (parsed.data.field !== "nric") return json({ error: "This record only reveals NRIC." }, 400);
   const session = guard.session!;
+  const { id } = await context.params;
+  const assigned = await assertEmployerAssignment({
+    role: session.role,
+    staffId: session.sub,
+    employerId: id,
+  });
+  if (!assigned.ok) return json({ error: assigned.error }, 403);
   const quota = revealQuota();
   const allowed = await assertQuota({
     actorId: session.sub,
@@ -26,7 +33,6 @@ export async function POST(
     kind: "access.bulk_reveal",
   });
   if (!allowed.ok) return json({ error: allowed.error }, 429);
-  const { id } = await context.params;
   const employer = await prisma.employer.findUnique({ where: { id } });
   if (!employer || employer.redactedAt) return json({ error: "Household not found." }, 404);
   await writeAudit({

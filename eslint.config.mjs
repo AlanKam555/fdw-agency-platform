@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "storage/**",
     "coverage/**",
     "prisma/migrations/**",
+    "generated/**",
     "playwright-report/**",
     "test-results/**",
   ]),

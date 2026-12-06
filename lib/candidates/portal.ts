@@ -1,4 +1,4 @@
-import type { CandidateStatus, DocumentKind, InterviewStatus } from "@prisma/client";
+import type { CandidateStatus, DocumentKind, InterviewStatus } from "@/generated/prisma/client";
 
 const NEXT: Record<CandidateStatus, string> = {
   APPLIED: "Staff will screen the file. You do not need to contact the Ministry yourself at this step.",

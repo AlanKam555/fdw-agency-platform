@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { derivedKey } from "@/lib/crypto/hkdf";
-import type { Role } from "@prisma/client";
+import type { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 import { writeAudit } from "@/lib/audit";

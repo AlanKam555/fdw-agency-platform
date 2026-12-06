@@ -1,4 +1,4 @@
-import type { CandidateStatus, Prisma, Skill } from "@prisma/client";
+import type { CandidateStatus, Prisma, Skill } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { encryptString } from "@/lib/crypto/field-encryption";

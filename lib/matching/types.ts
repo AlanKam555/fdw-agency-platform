@@ -1,4 +1,4 @@
-import type { Skill } from "@prisma/client";
+import type { Skill } from "@/generated/prisma/client";
 import type { ScoreWeights } from "@/lib/matching/weights";
 
 /**

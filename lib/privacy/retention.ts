@@ -1,5 +1,5 @@
 import { purgeStaleSessions, type SessionPurgeCounts } from "@/lib/auth/session-purge";
-import type { CandidateStatus } from "@prisma/client";
+import type { CandidateStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { logEvent } from "@/lib/log";

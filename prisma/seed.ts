@@ -1,11 +1,10 @@
 import "dotenv/config";
-import { PrismaClient, type Skill } from "@prisma/client";
+import type { Skill } from "../generated/prisma/client";
 import { encryptString } from "../lib/crypto/field-encryption";
+import { prisma } from "../lib/db";
 import { hashPassword } from "../lib/security/passwords";
 import { PDPA_VERSION } from "../lib/validation/schemas";
 import { experienceTarget } from "../lib/matching/score";
-
-const prisma = new PrismaClient();
 const PASSWORD = "Harbourlight-Dev-1";
 
 const DEMO_EMAILS = [

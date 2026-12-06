@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage() {
-  await requireUser(["ADMIN"]);
+  const { user: current } = await requireUser(["ADMIN"]);
   const users = await prisma.user.findMany({
     where: { role: { in: ["ADMIN", "STAFF"] } },
     orderBy: { createdAt: "desc" },
@@ -35,6 +35,7 @@ export default async function UsersPage() {
             </p>
             <UserActions
               userId={user.id}
+              self={user.id === current.id}
               disabled={Boolean(user.disabledAt)}
               sessions={user.sessions.map((session) => ({
                 id: session.id,

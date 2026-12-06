@@ -5,6 +5,7 @@ import { hashPassword } from "@/lib/security/passwords";
 import { guardRequest, json, parseBody, zodMessage } from "@/lib/http/api";
 import { staffUserSchema, staffActionSchema } from "@/lib/validation/schemas";
 import { disableUserAccount, resetUserPassword } from "@/lib/services/accounts";
+import { adminIssuePasswordReset } from "@/lib/security/password-reset";
 import { resetStaffTotp } from "@/lib/security/totp";
 import { revokeAllSessions, revokeSessionById } from "@/lib/auth/sessions";
 import { clearSessionCookieOptions, SESSION_COOKIE } from "@/lib/auth/session";
@@ -72,6 +73,16 @@ export async function PATCH(req: NextRequest) {
       userId: parsed.data.userId,
       password: parsed.data.password,
       code: parsed.data.code,
+      ip: guard.ip,
+    });
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json({ ok: true });
+  }
+
+  if (parsed.data.action === "send_password_reset") {
+    const result = await adminIssuePasswordReset({
+      actorId,
+      userId: parsed.data.userId,
       ip: guard.ip,
     });
     if (!result.ok) return json({ error: result.error }, result.status);

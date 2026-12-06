@@ -137,7 +137,10 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `CLIENT_IP_HEADER` | Optional platform IP header. Used only when that header is present |
 | `EMAIL_VERIFY_HOURS` | Confirmation link lifetime. Default 24 |
 | `BOT_PROTECTION` | Production defaults to `turnstile` when unset. `off`, `false`, or `0` opts out and logs a warning. Development stays off when unset. A selected provider fails closed without its secret |
-| `EMAIL_DRIVER` | `console` (default), `smtp`, `resend`, or `ses` |
+| `EMAIL_DRIVER` | `console` (default), `smtp`, `resend`, or `ses`. Production password reset stays off until smtp, resend, or ses can deliver |
+| `PASSWORD_RESET_MINUTES` | Reset link lifetime. Default 30, clamped 5–1440 |
+| `PASSWORD_RESET_ENABLED` | `false`, `0`, or `off` disables reset links. Unset follows the mailer |
+| `PASSWORD_RESET_ALLOW_CONSOLE` | `true` allows reset links with the console driver in production. Do not set this on a real deployment |
 | `EMAIL_FROM` | From address for SMTP, and the fallback for Resend and SES |
 | `REMINDERS_SEND` | `true` sends. Anything else is a dry run |
 | `REMINDER_PERMIT_LEAD_DAYS` | Agency follow-up before a recorded permit expiry. Default 30. Not a MOM figure |

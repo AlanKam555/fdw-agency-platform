@@ -6,12 +6,15 @@ import { decryptString, encryptString, secretsEqual } from "@/lib/crypto/field-e
 import { recoveryMacKey } from "@/lib/crypto/keyring";
 import { verifyPassword } from "@/lib/security/passwords";
 import { logEvent } from "@/lib/log";
+import { clearSignInFailures, noteSignInFailure } from "@/lib/security/lockout";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
 import type { Role } from "@/lib/security/rbac";
 
 const PERIOD_SECONDS = 30;
 const MFA_LIMIT = 5;
 const MFA_WINDOW_MS = 15 * 60 * 1000;
+const MFA_USER_LIMIT_DEFAULT = 10;
+const MFA_USER_WINDOW_MINUTES_DEFAULT = 15;
 
 export type TotpUser = {
   role: Role | string;
@@ -31,6 +34,22 @@ function totpKey(): Buffer {
 
 export function mfaAttemptKey(userId: string, ip?: string | null): string {
   return `mfa:${userId}:${(ip || "unknown").slice(0, 80)}`;
+}
+
+export function mfaUserAttemptKey(userId: string): string {
+  return `mfa-user:${userId}`;
+}
+
+export function mfaUserLimit(): number {
+  const raw = Number(process.env.MFA_USER_LIMIT ?? String(MFA_USER_LIMIT_DEFAULT));
+  if (!Number.isInteger(raw) || raw < 1) return MFA_USER_LIMIT_DEFAULT;
+  return Math.min(raw, 50);
+}
+
+export function mfaUserWindowMs(): number {
+  const raw = Number(process.env.MFA_USER_WINDOW_MINUTES ?? String(MFA_USER_WINDOW_MINUTES_DEFAULT));
+  if (!Number.isInteger(raw) || raw < 1) return MFA_USER_WINDOW_MINUTES_DEFAULT * 60 * 1000;
+  return Math.min(raw, 24 * 60) * 60 * 1000;
 }
 
 export function graceDaysFromEnv(): number {
@@ -130,10 +149,40 @@ export function generateRecoveryCodes(count = 8): string[] {
   });
 }
 
-async function limited(key: string): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }> {
-  const result = await consumeRateLimit(key, MFA_LIMIT, MFA_WINDOW_MS);
-  if (!result.ok) return { ok: false, retryAfterSeconds: result.retryAfterSeconds };
+async function limited(
+  userId: string,
+  ip?: string | null,
+): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number; scope: "ip" | "user" }> {
+  const peer = await consumeRateLimit(mfaAttemptKey(userId, ip), MFA_LIMIT, MFA_WINDOW_MS);
+  if (!peer.ok) return { ok: false, retryAfterSeconds: peer.retryAfterSeconds, scope: "ip" };
+  const account = await consumeRateLimit(mfaUserAttemptKey(userId), mfaUserLimit(), mfaUserWindowMs());
+  if (!account.ok) return { ok: false, retryAfterSeconds: account.retryAfterSeconds, scope: "user" };
   return { ok: true };
+}
+
+function clientAddress(ip?: string | null): string {
+  return ip || "unknown";
+}
+
+async function recordMfaFailure(
+  user: { id: string; email: string },
+  ip: string | null | undefined,
+  factor: "totp" | "recovery",
+): Promise<void> {
+  const gate = await noteSignInFailure(user.email, clientAddress(ip));
+  if (!gate.justLocked) return;
+  await writeAudit({
+    actorId: user.id,
+    action: "auth.lockout",
+    entityType: "User",
+    entityId: user.id,
+    metadata: { scope: gate.scope, failures: gate.count, via: "mfa", factor },
+    ip,
+  });
+}
+
+async function clearMfaFailures(email: string, ip?: string | null): Promise<void> {
+  await clearSignInFailures(email, clientAddress(ip));
 }
 
 export async function beginTotpSetup(input: {
@@ -176,7 +225,7 @@ export async function confirmTotpSetup(input: {
   | { ok: true; recoveryCodes: string[] }
   | { ok: false; error: string; status: number; retryAfterSeconds?: number }
 > {
-  const gate = await limited(mfaAttemptKey(input.userId, input.ip));
+  const gate = await limited(input.userId, input.ip);
   if (!gate.ok) {
     return {
       ok: false,
@@ -192,6 +241,7 @@ export async function confirmTotpSetup(input: {
   const secret = decryptTotpSecret(user.totpPendingSecretEnc);
   const checked = checkTotp({ secret, token: input.code, lastStep: user.totpLastStep });
   if (!checked.ok) {
+    await recordMfaFailure(user, input.ip, "totp");
     await writeAudit({
       actorId: user.id,
       action: checked.reason === "replay" ? "auth.mfa_replay" : "auth.mfa_failed",
@@ -217,6 +267,7 @@ export async function confirmTotpSetup(input: {
       data: recoveryCodes.map((code) => ({ userId: user.id, codeHash: hashRecoveryCode(code) })),
     }),
   ]);
+  await clearMfaFailures(user.email, input.ip);
   await writeAudit({
     actorId: user.id,
     action: "auth.mfa_enabled",
@@ -233,13 +284,14 @@ export async function consumeTotpCode(input: {
   code: string;
   ip?: string | null;
 }): Promise<{ ok: true } | { ok: false; retryAfterSeconds?: number; reason: "invalid" | "replay" | "limited" }> {
-  const gate = await limited(mfaAttemptKey(input.userId, input.ip));
+  const gate = await limited(input.userId, input.ip);
   if (!gate.ok) {
     await writeAudit({
       actorId: input.userId,
       action: "auth.mfa_limited",
       entityType: "User",
       entityId: input.userId,
+      metadata: { scope: gate.scope },
       ip: input.ip,
     });
     return { ok: false, reason: "limited", retryAfterSeconds: gate.retryAfterSeconds };
@@ -249,6 +301,7 @@ export async function consumeTotpCode(input: {
   const secret = decryptTotpSecret(user.totpSecretEnc);
   const checked = checkTotp({ secret, token: input.code, lastStep: user.totpLastStep });
   if (!checked.ok) {
+    await recordMfaFailure(user, input.ip, "totp");
     await writeAudit({
       actorId: user.id,
       action: checked.reason === "replay" ? "auth.mfa_replay" : "auth.mfa_failed",
@@ -266,6 +319,7 @@ export async function consumeTotpCode(input: {
     data: { totpLastStep: checked.timeStep },
   });
   if (saved.count !== 1) {
+    await recordMfaFailure(user, input.ip, "totp");
     await writeAudit({
       actorId: user.id,
       action: "auth.mfa_replay",
@@ -275,6 +329,7 @@ export async function consumeTotpCode(input: {
     });
     return { ok: false, reason: "replay" };
   }
+  await clearMfaFailures(user.email, input.ip);
   return { ok: true };
 }
 
@@ -283,8 +338,12 @@ export async function consumeRecoveryCode(input: {
   code: string;
   ip?: string | null;
 }): Promise<{ ok: true } | { ok: false; retryAfterSeconds?: number }> {
-  const gate = await limited(mfaAttemptKey(input.userId, input.ip));
+  const gate = await limited(input.userId, input.ip);
   if (!gate.ok) return { ok: false, retryAfterSeconds: gate.retryAfterSeconds };
+  const account = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { id: true, email: true },
+  });
   const rows = await prisma.recoveryCode.findMany({
     where: { userId: input.userId, usedAt: null },
     select: { id: true, codeHash: true },
@@ -295,6 +354,7 @@ export async function consumeRecoveryCode(input: {
     if (recoveryMatches(input.code, row.codeHash)) matchId = row.id;
   }
   if (!matchId) {
+    if (account) await recordMfaFailure(account, input.ip, "recovery");
     await writeAudit({
       actorId: input.userId,
       action: "auth.mfa_failed",
@@ -309,7 +369,11 @@ export async function consumeRecoveryCode(input: {
     where: { id: matchId, usedAt: null },
     data: { usedAt: new Date() },
   });
-  if (used.count !== 1) return { ok: false };
+  if (used.count !== 1) {
+    if (account) await recordMfaFailure(account, input.ip, "recovery");
+    return { ok: false };
+  }
+  if (account) await clearMfaFailures(account.email, input.ip);
   await writeAudit({
     actorId: input.userId,
     action: "auth.mfa_recovery_used",

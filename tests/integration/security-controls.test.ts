@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/security/passwords";
@@ -100,6 +100,12 @@ describe("revocable sessions", () => {
 
 describe("sign-in protection", () => {
   it("locks an account with the same error and then requires a one-time code", async () => {
+    const previousHops = process.env.TRUSTED_PROXY_HOPS;
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    onTestFinished(() => {
+      if (previousHops === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = previousHops;
+    });
     process.env.LOCKOUT_DELAY_CAP_MS = "0";
     const staff = await prisma.user.create({
       data: {

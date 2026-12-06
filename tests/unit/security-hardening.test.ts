@@ -1,8 +1,8 @@
 import { createCipheriv, createHmac, randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { derivedKey } from "@/lib/crypto/hkdf";
 import { decryptString, encryptString } from "@/lib/crypto/field-encryption";
-import { clientIp } from "@/lib/security/client-ip";
+import { clientIp, resetClientIpWarningForTests } from "@/lib/security/client-ip";
 import { assertHuman, honeypotTripped } from "@/lib/security/bot-protection";
 import { assertProductionSecrets } from "@/lib/security/secrets";
 import { cronAuthorized } from "@/lib/http/cron";
@@ -13,10 +13,45 @@ import { signDocumentAccess } from "@/lib/storage/signed-url";
 describe("security hardening", () => {
   it("ignores a spoofed first X-Forwarded-For address", () => {
     const headers = new Headers({ "x-forwarded-for": "1.2.3.4, 5.6.7.8" });
-    expect(clientIp(headers, {} as NodeJS.ProcessEnv)).toBe("5.6.7.8");
-    expect(clientIp(headers, { TRUSTED_PROXY_HOPS: "1" } as unknown as NodeJS.ProcessEnv)).toBe("1.2.3.4");
-    expect(clientIp(new Headers({ "x-forwarded-for": "9.9.9.9", "x-real-ip": "8.8.8.8" }), {} as NodeJS.ProcessEnv)).toBe("9.9.9.9");
+    expect(clientIp(headers, {} as NodeJS.ProcessEnv)).toBe("unknown");
+    expect(clientIp(headers, { TRUSTED_PROXY_HOPS: "1" } as unknown as NodeJS.ProcessEnv)).toBe("5.6.7.8");
+    expect(clientIp(new Headers({ "x-forwarded-for": "9.9.9.9", "x-real-ip": "8.8.8.8" }), {} as NodeJS.ProcessEnv)).toBe("unknown");
     expect(clientIp(new Headers({ "x-real-ip": "8.8.8.8" }), { CLIENT_IP_HEADER: "x-real-ip" } as unknown as NodeJS.ProcessEnv)).toBe("8.8.8.8");
+  });
+
+  it("counts trusted proxies from the right and fails closed", () => {
+    const env = (hops: string) => ({ TRUSTED_PROXY_HOPS: hops }) as unknown as NodeJS.ProcessEnv;
+    const forwarded = (value: string) => new Headers({ "x-forwarded-for": value });
+    expect(clientIp(forwarded("203.0.113.4, 198.51.100.8"), env("0"))).toBe("unknown");
+    expect(clientIp(forwarded("203.0.113.4"), env("1"))).toBe("203.0.113.4");
+    expect(clientIp(forwarded("9.9.9.9, 203.0.113.4"), env("1"))).toBe("203.0.113.4");
+    expect(clientIp(forwarded("9.9.9.9, 8.8.8.8, 203.0.113.7, 10.0.0.2"), env("2"))).toBe("203.0.113.7");
+    expect(clientIp(forwarded("203.0.113.4"), env("2"))).toBe("unknown");
+    expect(clientIp(forwarded("  203.0.113.4  , not-an-ip"), env("1"))).toBe("unknown");
+    expect(clientIp(forwarded("999.999.999.999"), env("1"))).toBe("unknown");
+    expect(clientIp(forwarded("1.2.3"), env("1"))).toBe("unknown");
+    expect(clientIp(forwarded("nope, 2001:db8::5"), env("1"))).toBe("2001:db8::5");
+    expect(clientIp(forwarded("2001:db8::1, 2001:db8::5"), env("1"))).toBe("2001:db8::5");
+    expect(clientIp(forwarded("[2001:db8::5]"), env("1"))).toBe("2001:db8::5");
+    expect(
+      clientIp(
+        { headers: forwarded("1.1.1.1, 2.2.2.2"), socket: { remoteAddress: "192.0.2.20" } },
+        env("0"),
+      ),
+    ).toBe("192.0.2.20");
+    expect(clientIp({ headers: new Headers(), socket: { remoteAddress: "::1" } }, env("0"))).toBe("::1");
+  });
+
+  it("warns once when X-Forwarded-For arrives and no proxy is trusted", () => {
+    resetClientIpWarningForTests();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.4" });
+    clientIp(headers, {} as NodeJS.ProcessEnv);
+    clientIp(headers, {} as NodeJS.ProcessEnv);
+    clientIp(headers, { TRUSTED_PROXY_HOPS: "1" } as unknown as NodeJS.ProcessEnv);
+    const matches = warn.mock.calls.filter((call) => String(call[0]).includes("TRUSTED_PROXY_HOPS is 0"));
+    expect(matches).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it("derives a different key for each purpose", () => {

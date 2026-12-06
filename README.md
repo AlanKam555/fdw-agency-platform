@@ -126,7 +126,7 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `S3_SSE`, `S3_KMS_KEY_ID` | `AES256` or `aws:kms`. KMS needs the key id |
 | `RATE_LIMIT_DRIVER` | `memory`, `upstash`, or `redis`. Lockout uses this store |
 | `CRON_SECRET` | Bearer token for cron routes. At least 32 bytes in production |
-| `TRUSTED_PROXY_HOPS` | How many X-Forwarded-For hops to trust. Default 0 uses the rightmost address |
+| `TRUSTED_PROXY_HOPS` | How many proxies append to X-Forwarded-For. Default 0 ignores that header |
 | `CLIENT_IP_HEADER` | Optional platform IP header. Used only when that header is present |
 | `EMAIL_VERIFY_HOURS` | Confirmation link lifetime. Default 24 |
 | `BOT_PROTECTION` | `off`, `turnstile`, or `hcaptcha`. Off does not block forms |

@@ -7,10 +7,10 @@ import { issueSession, resolveRequestSession } from "@/lib/auth/sessions";
 import { resetRateLimits } from "@/lib/security/rate-limit";
 import { encryptTotpSecret, currentTotp, confirmTotpSetup, beginTotpSetup, decryptTotpSecret } from "@/lib/security/totp";
 import {
+  capturedResetMail,
+  clearCapturedResetMail,
   hashResetToken,
   passwordResetEmailDigest,
-  passwordResetOutbox,
-  resetPasswordResetOutbox,
 } from "@/lib/security/password-reset";
 import { POST as requestReset } from "@/app/api/auth/password-reset/request/route";
 import { POST as confirmReset } from "@/app/api/auth/password-reset/confirm/route";
@@ -52,7 +52,7 @@ async function createUser(name: string, role: "ADMIN" | "STAFF" | "EMPLOYER" = "
 }
 
 function tokenFromOutbox(address: string) {
-  const item = [...passwordResetOutbox()].reverse().find((entry) => entry.to === address && entry.template === "password_reset");
+  const item = [...capturedResetMail()].reverse().find((entry) => entry.to === address && entry.template === "password_reset");
   expect(item?.url).toContain("#");
   expect(item?.url).not.toContain("token=");
   return item!.url.split("#")[1]!;
@@ -64,7 +64,7 @@ beforeEach(() => {
   process.env.PASSWORD_RESET_ACCOUNT_LIMIT = "10";
   process.env.PASSWORD_RESET_CONFIRM_IP_LIMIT = "100";
   resetRateLimits();
-  resetPasswordResetOutbox();
+  clearCapturedResetMail();
 });
 
 afterAll(async () => {
@@ -87,7 +87,7 @@ describe("password reset", () => {
     expect(knownMs).toBeGreaterThanOrEqual(70);
     expect(unknownMs).toBeGreaterThanOrEqual(70);
     expect(Math.abs(knownMs - unknownMs)).toBeLessThan(150);
-    const logged = passwordResetOutbox().map((item) => item.to);
+    const logged = capturedResetMail().map((item) => item.to);
     expect(logged).toContain(user.email);
     expect(logged).not.toContain(email("missing"));
   });
@@ -302,6 +302,6 @@ describe("password reset", () => {
     const unknown = await requestReset(post("/api/auth/password-reset/request", { email: email("prod-missing") }));
     expect(known.status).toBe(503);
     expect(await known.json()).toEqual(await unknown.json());
-    expect(passwordResetOutbox().some((item) => item.to === user.email)).toBe(false);
+    expect(capturedResetMail().some((item) => item.to === user.email)).toBe(false);
   });
 });

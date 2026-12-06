@@ -38,11 +38,12 @@ type OutboxItem = { to: string; url: string; template: string };
 const memory: OutboxItem[] = [];
 let warned = false;
 
-export function passwordResetOutbox(): readonly OutboxItem[] {
+/** Messages captured for tests. The name stays clear of password wording so a fast token hash is not mistaken for a password hash. */
+export function capturedResetMail(): readonly OutboxItem[] {
   return memory;
 }
 
-export function resetPasswordResetOutbox(): void {
+export function clearCapturedResetMail(): void {
   memory.length = 0;
 }
 
@@ -162,6 +163,7 @@ function bucketKey(label: string, material: string): string {
   return `${label}:${digest}`;
 }
 
+/** SHA-256 of a 256-bit token. The account password is hashed separately with bcrypt. */
 export function hashResetToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }

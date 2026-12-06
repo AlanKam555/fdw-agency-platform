@@ -8,9 +8,12 @@ import { POST as addInvoice } from "@/app/api/staff/contracts/[id]/invoices/rout
 import { POST as setInvoice } from "@/app/api/staff/invoices/[id]/route";
 import { POST as addPayment } from "@/app/api/staff/invoices/[id]/payments/route";
 import { createContract as createContractRow, createInvoice as createInvoiceRow, recordPayment, updateInvoiceStatus } from "@/lib/billing/contracts";
+import { decideBillingApproval } from "@/lib/billing/decide";
+import { POST as approveBilling } from "@/app/api/staff/billing/approvals/[id]/approve/route";
 
 const stamp = `bill-${Date.now()}`;
 const staffEmail = `${stamp}-staff@harbourlight.example`;
+const adminEmail = `${stamp}-admin@harbourlight.example`;
 const employerEmail = `${stamp}-employer@harbourlight.example`;
 const card = "4242424242424242";
 
@@ -36,8 +39,16 @@ function call(
 }
 
 afterAll(async () => {
+  const users = await prisma.user.findMany({
+    where: { email: { in: [staffEmail, adminEmail, employerEmail] } },
+    select: { id: true },
+  });
+  const ids = users.map((row) => row.id);
+  if (ids.length) {
+    await prisma.billingApproval.deleteMany({ where: { OR: [{ makerId: { in: ids } }, { checkerId: { in: ids } }] } });
+  }
   await prisma.employer.deleteMany({ where: { email: employerEmail } });
-  await prisma.user.deleteMany({ where: { email: { in: [staffEmail, employerEmail] } } });
+  if (ids.length) await prisma.user.deleteMany({ where: { id: { in: ids } } });
   await prisma.$disconnect();
 });
 
@@ -46,6 +57,9 @@ describe("billing records", () => {
     const passwordHash = await hashPassword("Harbourlight-Dev-1");
     const staff = await prisma.user.create({
       data: { email: staffEmail, name: "Billing Staff", role: "STAFF", passwordHash, totpSetupDueAt: null },
+    });
+    const admin = await prisma.user.create({
+      data: { email: adminEmail, name: "Billing Admin", role: "ADMIN", passwordHash, totpSetupDueAt: null },
     });
     const employerUser = await prisma.user.create({
       data: { email: employerEmail, name: "Billing Employer", role: "EMPLOYER", passwordHash, emailVerifiedAt: new Date() },
@@ -66,6 +80,8 @@ describe("billing records", () => {
     });
     const staffCsrf = "e".repeat(32);
     const staffSession = await issueSession({ user: staff, csrf: staffCsrf });
+    const adminCsrf = "a".repeat(32);
+    const adminSession = await issueSession({ user: admin, csrf: adminCsrf });
     const employerCsrf = "f".repeat(32);
     const employerSession = await issueSession({ user: employerUser, csrf: employerCsrf });
 
@@ -113,6 +129,18 @@ describe("billing records", () => {
     const invoice = (await invoiced.json()) as { id: string };
     const issued = await call(setInvoice, `/api/staff/invoices/${invoice.id}`, staffSession.token, staffCsrf, { status: "ISSUED" }, invoice.id);
     expect(issued.status).toBe(200);
+    const issuedBody = (await issued.json()) as { pending: boolean; approvalId: string; payload: unknown };
+    expect(issuedBody.pending).toBe(true);
+    expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).status).toBe("DRAFT");
+    const issuedOk = await call(
+      approveBilling,
+      `/api/staff/billing/approvals/${issuedBody.approvalId}/approve`,
+      adminSession.token,
+      adminCsrf,
+      { payload: JSON.stringify(issuedBody.payload) },
+      issuedBody.approvalId,
+    );
+    expect(issuedOk.status).toBe(200);
     const paid = await call(
       addPayment,
       `/api/staff/invoices/${invoice.id}/payments`,
@@ -122,6 +150,17 @@ describe("billing records", () => {
       invoice.id,
     );
     expect(paid.status).toBe(200);
+    const paidBody = (await paid.json()) as { pending: boolean; approvalId: string; payload: unknown };
+    expect(paidBody.pending).toBe(true);
+    const paidOk = await call(
+      approveBilling,
+      `/api/staff/billing/approvals/${paidBody.approvalId}/approve`,
+      adminSession.token,
+      adminCsrf,
+      { payload: JSON.stringify(paidBody.payload) },
+      paidBody.approvalId,
+    );
+    expect(paidOk.status).toBe(200);
     const stored = await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } });
     expect(stored.status).toBe("PAID");
     expect(stored.amountCents).toBe(10000);
@@ -170,8 +209,20 @@ describe("billing records", () => {
     });
     expect(invoice.ok).toBe(true);
     if (!invoice.ok) return;
+    const admin = await prisma.user.create({
+      data: { email: `${stamp}-race-admin@harbourlight.example`, name: "Race Admin", role: "ADMIN", passwordHash, totpSetupDueAt: null },
+    });
     const issued = await updateInvoiceStatus({ id: invoice.invoice.id, status: "ISSUED", actorId: staff.id, ip: "127.0.0.1" });
     expect(issued.ok).toBe(true);
+    if (!issued.ok || !("pending" in issued) || !issued.pending) return;
+    const decided = await decideBillingApproval({
+      id: issued.approvalId,
+      checkerId: admin.id,
+      checkerRole: "ADMIN",
+      decision: "approve",
+      payload: issued.payload,
+    });
+    expect(decided.ok).toBe(true);
 
     const pay = () =>
       recordPayment({
@@ -185,9 +236,21 @@ describe("billing records", () => {
         ip: "127.0.0.1",
       });
     const [first, second] = await Promise.all([pay(), pay()]);
-    const succeeded = [first, second].filter((result) => result.ok);
-    expect(succeeded).toHaveLength(1);
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok || !("pending" in first) || !first.pending || !("pending" in second) || !second.pending) return;
+    expect(first.approvalId).not.toBe(second.approvalId);
+    const approve = (row: { approvalId: string; payload: unknown }) =>
+      decideBillingApproval({
+        id: row.approvalId,
+        checkerId: admin.id,
+        checkerRole: "ADMIN",
+        decision: "approve",
+        payload: row.payload,
+      });
+    await Promise.all([approve(first), approve(second)]);
     expect(await prisma.paymentRecord.count({ where: { invoiceId: invoice.invoice.id } })).toBe(1);
+    expect(await prisma.billingApproval.count({ where: { entityId: invoice.invoice.id, action: "PAYMENT_RECORD", status: "APPROVED" } })).toBe(1);
+    expect(await prisma.billingApproval.count({ where: { entityId: invoice.invoice.id, action: "PAYMENT_RECORD", status: "PENDING" } })).toBe(1);
 
     const raised = await prisma.serviceContract.update({
       where: { id: contract.contract.id },
@@ -210,7 +273,8 @@ describe("billing records", () => {
     });
     expect(open._sum.amountCents).toBe(20000);
 
+    await prisma.billingApproval.deleteMany({ where: { OR: [{ makerId: { in: [staff.id, admin.id] } }, { checkerId: admin.id }] } });
     await prisma.employer.delete({ where: { id: employer.id } });
-    await prisma.user.delete({ where: { id: staff.id } });
+    await prisma.user.deleteMany({ where: { id: { in: [staff.id, admin.id] } } });
   });
 });

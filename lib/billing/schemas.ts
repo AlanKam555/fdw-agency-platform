@@ -61,6 +61,18 @@ export const invoiceStatusSchema = z
   })
   .strict();
 
+export const approvalPayloadSchema = z
+  .object({
+    payload: z.string().trim().min(2).max(8000),
+  })
+  .strict();
+
+export const approvalRejectSchema = z
+  .object({
+    reason: z.string().trim().min(3, "A rejection needs a reason.").max(500),
+  })
+  .strict();
+
 export const paymentSchema = z
   .object({
     amount: moneyField,

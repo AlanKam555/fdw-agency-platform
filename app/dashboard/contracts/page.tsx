@@ -27,7 +27,7 @@ export default async function ContractsPage({
       <div>
         <h1 className="text-4xl">Contracts</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6">
-          Staff record of an agreed fee, invoices, and payments received. Amounts are Singapore dollars. This page does not take a card payment.
+          Staff record of an agreed fee, invoices, and payments received. Amounts are Singapore dollars. This page does not take a card payment. Issuing, voiding, or reopening an invoice, and recording a payment, wait for a second person on the Approvals page.
         </p>
       </div>
       <section className="card p-5">

@@ -72,6 +72,18 @@ Built-in default model names are allowed. Set `AI_ALLOWED_MODELS` before using a
 
 `STAFF_ASSIGNMENT_REQUIRED` is on when it is unset. `false`, `0`, or `off` turns the gate off and logs `access.assignment_opt_out` once. While the gate is on, a staff account can reveal a helper's passport, FIN, or medical notes, and can download that helper's documents, only after an administrator assigns the helper. Household NRIC is allowed only when that staff member is assigned to a helper who is shortlisted, interviewing, or matched with the household. Administrators are not limited by assignment. Desk lists are not filtered by assignment.
 
+## Billing approvals
+
+Invoice issue, void, and reopen, payment recording, and a fee change on a contract that already has an issued or paid invoice need a second person. Defaults:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `BILLING_APPROVAL_THRESHOLD_CENTS` | unset | Every gated amount needs approval. A positive integer skips approval only when the amount is strictly below it. |
+| `BILLING_APPROVAL_TTL_HOURS` | 72 | Pending rows expire. Values outside 1–336 fall back to 72. |
+| `BILLING_MAKER_CHECKER_BREAK_GLASS` | false | `true`, `1`, or `on` lets one person apply a new gated change. Each use writes an audit row and a warning log. Leave it off when two people can sign in. |
+
+`npx prisma migrate deploy` adds `BillingApproval`. It does not rewrite invoices or payments already on file. The next issue, void, reopen, payment, or gated fee change after deploy waits for approval. A deployment with one admin has to set the break-glass flag on purpose. Staff checkers still need an assignment to a helper linked to that household. See [billing-approvals.md](billing-approvals.md).
+
 ## Bot protection and jobs
 
 `BOT_PROTECTION` defaults to `turnstile` in production when it is unset. `off`, `false`, or `0` opts out and logs `bot.protection_off`. Development stays off when it is unset. A selected provider fails closed when its secret or the form token is missing. A missing secret logs `bot.protection_unconfigured` at startup and does not exit. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, or `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`, before public forms should succeed.

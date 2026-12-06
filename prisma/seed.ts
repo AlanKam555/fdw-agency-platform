@@ -30,6 +30,9 @@ async function clearDemo() {
       where: { updatedById: { in: userIds } },
       data: { updatedById: null },
     });
+    await prisma.billingApproval.deleteMany({
+      where: { OR: [{ makerId: { in: userIds } }, { checkerId: { in: userIds } }] },
+    });
   }
   await prisma.candidate.deleteMany({
     where: {

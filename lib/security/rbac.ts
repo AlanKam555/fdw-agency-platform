@@ -26,6 +26,7 @@ export const PERMISSIONS = [
   "rules:manage",
   "outcomes:write",
   "billing:manage",
+  "billing:approve",
   "privacy:export",
 ] as const;
 
@@ -56,6 +57,7 @@ const MATRIX: Record<Permission, readonly Role[]> = {
   "rules:manage": ["ADMIN"],
   "outcomes:write": ["ADMIN", "STAFF"],
   "billing:manage": ["ADMIN", "STAFF"],
+  "billing:approve": ["ADMIN", "STAFF"],
   "privacy:export": ["ADMIN", "STAFF"],
 };
 

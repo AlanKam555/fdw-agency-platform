@@ -27,7 +27,7 @@ export default function PrivacyPage() {
       </p>
       <h2 className="mt-8 text-3xl">How long we keep it</h2>
       <p className="mt-3 leading-7">
-        {retentionSummary()} A scheduled job can apply these windows. It reports counts only until the agency turns enforcement on.
+        {retentionSummary()} A scheduled job applies these windows in production. An operator can review the counts in a dry run first. Open placements, active contracts, and issued invoices are kept.
       </p>
       <h2 className="mt-8 text-3xl">Protection</h2>
       <p className="mt-3 leading-7">

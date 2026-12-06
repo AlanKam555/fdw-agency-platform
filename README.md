@@ -98,7 +98,7 @@ On every host:
 2. Run `npm run migrate` (`prisma migrate deploy`) as its own step, before the new app serves traffic. The process does not migrate on start.
 3. Point `DATABASE_URL` at Postgres. For more than one instance, set `RATE_LIMIT_DRIVER=upstash` or `redis`.
 4. Set `STORAGE_DRIVER=s3` and a private S3-compatible bucket with block public access. The app refuses to start in production on the local driver unless `ALLOW_LOCAL_STORAGE=true`.
-5. Call `GET /api/cron/reminders` and `GET /api/cron/retention` with `Authorization: Bearer $CRON_SECRET`. `vercel.json` is only an example schedule for a host that reads it. Retention stays a dry run until `RETENTION_ENFORCE=true`. See [docs/retention.md](docs/retention.md).
+5. Call `GET /api/cron/reminders` and `GET /api/cron/retention` with `Authorization: Bearer $CRON_SECRET`. `vercel.json` is only an example schedule for a host that reads it. In production the retention job enforces unless `RETENTION_ENFORCE=false`. Run it once as a dry run and read the counts before the first enforced run. See [docs/retention.md](docs/retention.md).
 6. Set `TRUSTED_PROXY_HOPS` or `CLIENT_IP_HEADER` for that host's proxy. Prefer a Singapore region when the agency wants the data to stay in Singapore.
 7. Set `APP_URL` to the production https origin. Do not run the seed against production.
 8. Re-read the MOM pages cited in `config/mom-rules.ts`. They are flagged `verify against current MOM guidance`.
@@ -128,6 +128,10 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `S3_SSE`, `S3_KMS_KEY_ID` | `AES256` or `aws:kms`. KMS needs the key id |
 | `RATE_LIMIT_DRIVER` | `memory`, `upstash`, or `redis`. Lockout uses this store |
 | `CRON_SECRET` | Bearer token for cron routes. At least 32 bytes in production |
+| `RETENTION_ENFORCE` | Production enforces when unset. `false` opts out and logs a warning. Outside production, only `true` enforces |
+| `RETENTION_PURGE_AUDIT` | `true` with enforcement deletes a prefix of aged audit rows. Default off |
+| `RETENTION_MAX_DELETE_PER_RUN` | Abort an enforced run above this many due records. Default 500 |
+| `RETENTION_FINANCIAL_YEARS` | Years before contract, invoice, and payment text is anonymised. Default 6 |
 | `TRUSTED_PROXY_HOPS` | How many proxies append to X-Forwarded-For. Default 0 ignores that header |
 | `CLIENT_IP_HEADER` | Optional platform IP header. Used only when that header is present |
 | `EMAIL_VERIFY_HOURS` | Confirmation link lifetime. Default 24 |

@@ -53,4 +53,4 @@ Passport numbers, FIN, NRIC, and medical notes are encrypted with AES-256-GCM be
 
 These controls support the PDPA security obligation. They do not replace a data-protection officer or a contract with the hosting provider. The retention windows above are policy constants, not legal advice.
 
-`GET /api/cron/retention` is the scheduled job. It is a dry run until `RETENTION_ENFORCE=true`. See [retention.md](retention.md).
+`GET /api/cron/retention` is the scheduled job. In production it enforces unless `RETENTION_ENFORCE=false`. Outside production it stays a dry run until `RETENTION_ENFORCE=true`. See [retention.md](retention.md).

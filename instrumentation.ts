@@ -4,6 +4,8 @@ export async function register() {
   if (process.env.npm_lifecycle_event === "build") return;
   const { assertStorageReady } = await import("./lib/storage/files");
   const { assertProductionSecrets } = await import("./lib/security/secrets");
+  const { warnIfRetentionDisabled } = await import("./lib/privacy/retention-mode");
   assertProductionSecrets();
   assertStorageReady();
+  warnIfRetentionDisabled();
 }

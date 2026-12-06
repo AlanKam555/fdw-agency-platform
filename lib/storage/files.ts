@@ -11,10 +11,11 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { decryptBytes, encryptBytes } from "@/lib/crypto/field-encryption";
 import { logEvent } from "@/lib/log";
+import { IMAGE_READ_ERROR, sanitiseImage, type ImageContentType } from "@/lib/storage/images";
 
 export type DetectedFile = {
-  contentType: "application/pdf" | "image/jpeg" | "image/png";
-  extension: "pdf" | "jpg" | "png";
+  contentType: "application/pdf" | ImageContentType;
+  extension: "pdf" | "jpg" | "png" | "webp";
 };
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -24,7 +25,10 @@ const ALLOWED_TYPES = new Set<DetectedFile["contentType"]>([
   "application/pdf",
   "image/jpeg",
   "image/png",
+  "image/webp",
 ]);
+
+const TYPE_ERROR = "Upload a PDF, JPEG, PNG, or WebP.";
 
 export function detectFileType(data: Buffer): DetectedFile | null {
   if (data.subarray(0, 4).toString("utf8") === "%PDF") {
@@ -42,6 +46,13 @@ export function detectFileType(data: Buffer): DetectedFile | null {
   ) {
     return { contentType: "image/png", extension: "png" };
   }
+  if (
+    data.length >= 12 &&
+    data.subarray(0, 4).toString("ascii") === "RIFF" &&
+    data.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { contentType: "image/webp", extension: "webp" };
+  }
   return null;
 }
 
@@ -53,14 +64,42 @@ export function validateUpload(
   if (bytes.length > MAX_UPLOAD_BYTES) return { ok: false, error: "Files must be 5 MB or smaller." };
   const declared = declaredType?.split(";")[0]?.trim().toLowerCase() ?? "";
   if (declared && !ALLOWED_TYPES.has(declared as DetectedFile["contentType"])) {
-    return { ok: false, error: "Upload a PDF, JPEG, or PNG." };
+    return { ok: false, error: TYPE_ERROR };
   }
   const detected = detectFileType(bytes);
-  if (!detected) return { ok: false, error: "Upload a PDF, JPEG, or PNG." };
+  if (!detected) return { ok: false, error: TYPE_ERROR };
   if (declared && declared !== detected.contentType) {
     return { ok: false, error: "The file contents do not match the declared type." };
   }
   return { ok: true, file: detected };
+}
+
+/**
+ * Magic-byte check, then re-encode images. PDFs are returned unchanged.
+ * The returned buffer is the only bytes that may be stored.
+ */
+export async function acceptUpload(
+  bytes: Buffer,
+  declaredType?: string | null,
+): Promise<{ ok: true; bytes: Buffer; file: DetectedFile } | { ok: false; error: string }> {
+  const detected = validateUpload(bytes, declaredType);
+  if (!detected.ok) return detected;
+  if (detected.file.contentType === "application/pdf") {
+    return { ok: true, bytes, file: detected.file };
+  }
+  const sanitised = await sanitiseImage(bytes);
+  if (!sanitised.ok) return sanitised;
+  if (sanitised.image.contentType !== detected.file.contentType) {
+    return { ok: false, error: IMAGE_READ_ERROR };
+  }
+  if (sanitised.image.bytes.length > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: "Files must be 5 MB or smaller." };
+  }
+  return {
+    ok: true,
+    bytes: sanitised.image.bytes,
+    file: { contentType: sanitised.image.contentType, extension: sanitised.image.extension },
+  };
 }
 
 export function newObjectKey(): string {
@@ -256,15 +295,29 @@ export function blobStore(): BlobStore {
   return localStore();
 }
 
+function ciphertextFor(store: BlobStore, plaintext: Buffer): Buffer {
+  return store.wrapsWithFieldEncryption ? encryptBytes(plaintext) : plaintext;
+}
+
 export async function saveStoredObject(
   plaintext: Buffer,
   meta?: PutMeta,
 ): Promise<{ storageKey: string; sha256: string }> {
   const storageKey = newObjectKey();
   const store = blobStore();
-  const body = store.wrapsWithFieldEncryption ? encryptBytes(plaintext) : plaintext;
-  await store.put(storageKey, body, meta);
+  await store.put(storageKey, ciphertextFor(store, plaintext), meta);
   return { storageKey, sha256: createHash("sha256").update(plaintext).digest("hex") };
+}
+
+/** Overwrite one object in place. Used when rewriting an image that is already stored. */
+export async function replaceStoredObject(
+  storageKey: string,
+  plaintext: Buffer,
+  meta?: PutMeta,
+): Promise<{ sha256: string }> {
+  const store = blobStore();
+  await store.put(storageKey, ciphertextFor(store, plaintext), meta);
+  return { sha256: createHash("sha256").update(plaintext).digest("hex") };
 }
 
 export async function readStoredObject(storageKey: string): Promise<Buffer> {

@@ -82,6 +82,8 @@ export function JsonForm({
       value?: string;
       note?: string;
       url?: string;
+      token?: string;
+      documentId?: string;
     };
     setPending(false);
     if (!response.ok) {
@@ -90,6 +92,37 @@ export function JsonForm({
     }
     if (data.next) {
       window.location.href = data.next;
+      return;
+    }
+    if (typeof data.token === "string" && typeof data.documentId === "string") {
+      const file = await fetch(`/api/documents/${encodeURIComponent(data.documentId)}`, {
+        headers: { authorization: `Bearer ${data.token}` },
+        referrerPolicy: "no-referrer",
+      });
+      const type = file.headers.get("content-type") ?? "";
+      if (type.includes("application/json")) {
+        const issued = (await file.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!file.ok || typeof issued.url !== "string") {
+          setError(issued.error ?? "The file could not be opened.");
+          return;
+        }
+        window.location.href = issued.url;
+        return;
+      }
+      if (!file.ok) {
+        setError("The file could not be opened.");
+        return;
+      }
+      const blob = await file.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.rel = "noreferrer";
+      const disposition = file.headers.get("content-disposition") ?? "";
+      const named = disposition.match(/filename="([^"]+)"/);
+      if (named?.[1]) anchor.download = named[1];
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
       return;
     }
     if (typeof data.url === "string") {

@@ -64,8 +64,21 @@ export async function POST(
     metadata: reasonMetadata(parsed.data.reasonCode, parsed.data.reasonText),
     ip: guard.ip,
   });
-  const url = `/api/documents/${id}?token=${signDocumentAccess(id, 300, Date.now(), session.sub, parsed.data.reasonCode)}`;
-  return json({ url });
+  return json(
+    {
+      documentId: id,
+      token: signDocumentAccess(id, 300, Date.now(), session.sub, parsed.data.reasonCode),
+    },
+    200,
+    { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+  );
+}
+
+const PRIVATE = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
+
+function bearerToken(req: NextRequest): string {
+  const header = req.headers.get("authorization") ?? "";
+  return header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
 }
 
 export async function GET(
@@ -73,16 +86,18 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const token = req.nextUrl.searchParams.get("token");
-  const signed = verifyDocumentAccess(token);
+  if (req.nextUrl.searchParams.has("token")) {
+    return json({ error: "Send the download token in the Authorization header." }, 401, PRIVATE);
+  }
+  const signed = verifyDocumentAccess(bearerToken(req));
   if (!signed || signed.id !== id) {
-    return json({ error: "A valid signed link is required." }, 401);
+    return json({ error: "A valid download token is required." }, 401, PRIVATE);
   }
   if (!signed.reasonCode) {
-    return json({ error: "Ask for a download link and include a reason." }, 400);
+    return json({ error: "Ask for a download link and include a reason." }, 400, PRIVATE);
   }
   if (!(await signerStillAllowed(signed.sub))) {
-    return json({ error: "A valid signed link is required." }, 401);
+    return json({ error: "A valid download token is required." }, 401, PRIVATE);
   }
   const quota = downloadQuota();
   const allowed = await assertQuota({
@@ -92,16 +107,16 @@ export async function GET(
     daily: quota.daily,
     kind: "access.bulk_download",
   });
-  if (!allowed.ok) return json({ error: allowed.error }, 429);
+  if (!allowed.ok) return json({ error: allowed.error }, 429, PRIVATE);
 
   const document = await prisma.document.findUnique({ where: { id } });
-  if (!document) return json({ error: "Document not found." }, 404);
+  if (!document) return json({ error: "Document not found." }, 404, PRIVATE);
   const assigned = await assertCandidateAssignment({
     role: (await prisma.user.findUnique({ where: { id: signed.sub }, select: { role: true } }))?.role ?? "STAFF",
     staffId: signed.sub,
     candidateId: document.candidateId,
   });
-  if (!assigned.ok) return json({ error: assigned.error }, 403);
+  if (!assigned.ok) return json({ error: assigned.error }, 403, PRIVATE);
   await writeAudit({
     actorId: signed.sub,
     action: "document.download",
@@ -117,8 +132,8 @@ export async function GET(
   });
   if (presigned) {
     const target = safeDownloadUrl(presigned);
-    if (!target) return json({ error: "The download link could not be issued." }, 500);
-    return NextResponse.redirect(target, 302);
+    if (!target) return json({ error: "The download link could not be issued." }, 500, PRIVATE);
+    return json({ url: target }, 200, PRIVATE);
   }
 
   const bytes = await readStoredObject(document.storageKey);
@@ -127,6 +142,7 @@ export async function GET(
       "Content-Type": document.contentType,
       "Content-Disposition": `attachment; filename="${attachmentFileName(document.fileName)}"`,
       "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     },
   });

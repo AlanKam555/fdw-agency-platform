@@ -38,7 +38,7 @@ Documents and portraits go to S3-compatible storage (`S3_BUCKET`, `S3_REGION`, `
 - Turn on Block Public Access for the bucket.
 - Do not add a public-read policy.
 - Set default encryption. `S3_SSE` defaults to `AES256`. Use `aws:kms` with `S3_KMS_KEY_ID` when the host requires a customer key.
-- The app serves files through authenticated routes or short-lived signed links. A public bucket bypasses that.
+- The app serves files through authenticated routes. A download token is sent in the Authorization header, and responses set `Referrer-Policy: no-referrer`. A public bucket bypasses that.
 - JPEG, PNG, and WebP uploads are re-encoded before they are stored. EXIF orientation is applied, then metadata is dropped. Images already in the bucket keep their original metadata until `npm run images:strip-metadata` is run. It prints a dry-run report. Pass `--apply` only after that report looks right. Do not point it at a database you have not backed up.
 
 Local Compose uses MinIO on `127.0.0.1` only. That is not the production bucket.

@@ -31,7 +31,7 @@ export default function PrivacyPage() {
       </p>
       <h2 className="mt-8 text-3xl">Protection</h2>
       <p className="mt-3 leading-7">
-        Passport numbers, FIN, NRIC, and medical notes are encrypted with AES-256-GCM before they are written. Documents sit in private storage and are downloaded with a short-lived signed link or a staff session. Staff reveals of those fields are audited.
+        Passport numbers, FIN, NRIC, and medical notes are encrypted with AES-256-GCM before they are written. Documents sit in private storage and are downloaded with a short-lived token sent in the Authorization header. Staff reveals of those fields are audited.
       </p>
     </div>
   );

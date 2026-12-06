@@ -8,7 +8,7 @@ import {
   validateUpload,
 } from "@/lib/storage/files";
 import { MAX_DOCUMENTS_PER_CANDIDATE, MAX_DOCUMENTS_PER_KIND, uploadBodyRejection } from "@/lib/storage/uploads";
-import type { DocumentKind } from "@prisma/client";
+import type { DocumentKind } from "@/generated/prisma/client";
 
 const KINDS: DocumentKind[] = [
   "PASSPORT",

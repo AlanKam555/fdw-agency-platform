@@ -14,19 +14,25 @@ RUN npm ci
 
 FROM base AS prod-deps
 COPY package.json package-lock.json ./
-# The generated client does not need the Prisma CLI. Drop it so its parser dependencies are not in the runtime image.
+# The runtime uses the generated client and the pg driver adapter.
+# @prisma/debug stays: @prisma/adapter-pg loads it.
+# The CLI, schema engine, and the parser packages they pull in (effect, mysql2, postgres.js) do not.
 RUN npm ci --omit=dev && npm cache clean --force \
   && rm -rf \
     node_modules/prisma \
     node_modules/@prisma/config \
     node_modules/@prisma/engines \
-    node_modules/@prisma/debug \
+    node_modules/@prisma/engines-version \
     node_modules/@prisma/fetch-engine \
     node_modules/@prisma/get-platform \
+    node_modules/@prisma/dev \
+    node_modules/@prisma/studio-core \
     node_modules/effect \
     node_modules/deepmerge-ts \
     node_modules/c12 \
-    node_modules/empathic
+    node_modules/empathic \
+    node_modules/mysql2 \
+    node_modules/postgres
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
@@ -41,8 +47,8 @@ ENV PORT=3000
 # next start is invoked with node. The npm CLI and its dependency tree are not needed at runtime.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=builder /app/node_modules/@prisma/client ./node_modules/@prisma/client
+# Prisma 7 generates the client into the repo, not node_modules/.prisma.
+COPY --from=builder /app/generated ./generated
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
 COPY package.json next.config.mjs ./

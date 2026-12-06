@@ -1,4 +1,4 @@
-import type { Skill } from "@prisma/client";
+import type { Skill } from "@/generated/prisma/client";
 
 export const SKILL_LABELS: Record<Skill, string> = {
   INFANT_CARE: "Infant care",

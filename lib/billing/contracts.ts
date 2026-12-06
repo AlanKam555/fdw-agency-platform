@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { ContractStatus, InvoiceStatus, RecordedPaymentMethod } from "@prisma/client";
+import type { ContractStatus, InvoiceStatus, RecordedPaymentMethod } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 

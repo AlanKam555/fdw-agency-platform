@@ -7,7 +7,7 @@ import { hasPermission } from "@/lib/security/rbac";
 import { canTransition } from "@/lib/candidates/status";
 import { toPublicCandidate } from "@/lib/candidates/dto";
 import { candidateApplicationSchema, publicCandidateApplicationSchema } from "@/lib/validation/schemas";
-import type { Candidate } from "@prisma/client";
+import type { Candidate } from "@/generated/prisma/client";
 
 describe("security primitives", () => {
   it("round-trips and rejects tampered ciphertext", () => {

@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { hashAuditRow } from "@/lib/audit-chain";
 import { shipAuditRow } from "@/lib/audit-export";

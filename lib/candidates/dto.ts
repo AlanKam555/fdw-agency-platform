@@ -1,4 +1,4 @@
-import type { Candidate, Skill } from "@prisma/client";
+import type { Candidate, Skill } from "@/generated/prisma/client";
 
 export type PublicCandidate = {
   id: string;

@@ -1,5 +1,7 @@
+import { createHmac } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
+import { derivedKey } from "@/lib/crypto/hkdf";
 import { hashPassword, verifyPassword } from "@/lib/security/passwords";
 import { issueEmailVerification } from "@/lib/security/email-verification";
 import type { Role } from "@/lib/security/rbac";
@@ -12,6 +14,11 @@ async function dummyPasswordHash(): Promise<string> {
   return dummyHash;
 }
 
+/** Same address always yields the same digest until AUTH_SECRET rotates. */
+export function loginAttemptDigest(email: string): string {
+  return createHmac("sha256", derivedKey("login-attempt")).update(email.trim().toLowerCase()).digest("hex");
+}
+
 export async function authenticate(email: string, password: string, ip: string) {
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
   const hash = user?.passwordHash ?? (await dummyPasswordHash());
@@ -22,7 +29,7 @@ export async function authenticate(email: string, password: string, ip: string) 
       action: "auth.login_failed",
       entityType: "User",
       entityId: user?.id ?? "unknown",
-      metadata: { email: email.toLowerCase() },
+      metadata: { emailDigest: loginAttemptDigest(email) },
       ip,
     });
     return null;

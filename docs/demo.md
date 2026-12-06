@@ -7,7 +7,7 @@ Harbourlight is fictional. Licence `00C0000` is not a real EA licence. The peopl
 Docker:
 
 ```bash
-SEED_DEMO=true docker compose up --build
+NODE_ENV=development BCRYPT_COST=4 SEED_DEMO=true docker compose up --build
 ```
 
 Local:
@@ -27,7 +27,7 @@ npm run dev
 
 Open http://localhost:3000. Password for every seeded account: `Harbourlight-Dev-1`.
 
-Docker writes random secrets into a volume and loads them only when `NODE_ENV` is not `production`. A new registration with the console email driver appends the confirmation link to `private/dev-outbox.jsonl` inside the app container (`docker compose exec app cat private/dev-outbox.jsonl`). Seeded accounts are already confirmed. Public portraits appear only after a staff member approves them under Photo review. The seed does not include portrait files.
+Compose defaults to `NODE_ENV=production`. The command above sets `development` so Docker writes random secrets into a volume and the app loads them before `next start`. A production value skips that file and refuses missing or published secrets. The app, database, and MinIO ports are not published on `0.0.0.0`. The app is on `127.0.0.1:3000`. Postgres has no published port. A new registration with the console email driver appends the confirmation link to `private/dev-outbox.jsonl` inside the app container (`docker compose exec app cat private/dev-outbox.jsonl`). Seeded accounts are already confirmed. Public portraits appear only after a staff member approves them under Photo review. The seed does not include portrait files.
 
 Staff and admin are not given a TOTP secret in the seed. The first sign-in starts a seven-day grace period and sends you to Security. Add the authenticator secret shown there to an app, confirm a code, and store the recovery codes. The desk keeps working until the grace period ends. Employer and helper accounts can skip that step.
 

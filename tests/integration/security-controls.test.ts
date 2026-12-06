@@ -142,6 +142,13 @@ describe("sign-in protection", () => {
       last = await attempt({ email: staffEmail, password: "wrong-password" });
     }
     expect(last.status).toBe(401);
+    const failed = await prisma.auditLog.findFirst({
+      where: { action: "auth.login_failed", entityId: staff.id },
+      orderBy: { createdAt: "desc" },
+    });
+    const failedMeta = JSON.stringify(failed?.metadata);
+    expect(failedMeta).not.toContain(staffEmail);
+    expect(failedMeta).toContain("emailDigest");
     const lockedBody = await last.json();
     expect(lockedBody.error).toBe("Invalid email or password.");
     const still = await attempt({ email: staffEmail, password });
@@ -371,12 +378,20 @@ describe("document downloads", () => {
       { params: Promise.resolve({ id: document.id }) },
     );
     expect(link.status).toBe(200);
-    const body = (await link.json()) as { url: string };
+    const body = (await link.json()) as { token?: string; documentId?: string; url?: string };
+    expect(body.url).toBeUndefined();
+    expect(body.documentId).toBe(document.id);
+    expect(body.token).toBeTruthy();
+    expect(JSON.stringify(body)).not.toContain("?token=");
     const response = await download(
-      new NextRequest(`http://localhost:3000${body.url}`),
+      new NextRequest(`http://localhost:3000/api/documents/${document.id}`, {
+        headers: { authorization: `Bearer ${body.token}` },
+      }),
       { params: Promise.resolve({ id: document.id }) },
     );
-    expect(response.status).toBe(302);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { url: string }).url).toBe("https://files.example/object");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(calls).toEqual([300]);
     const audit = await prisma.auditLog.findFirst({
       where: { action: "document.download", entityId: document.id },
@@ -389,6 +404,8 @@ describe("document downloads", () => {
       { params: Promise.resolve({ id: document.id }) },
     );
     expect(spoiled.status).toBe(401);
+    const spoiledBody = await spoiled.text();
+    expect(spoiledBody).not.toContain("not-a-token");
     setBlobStoreForTests(null);
   });
 });

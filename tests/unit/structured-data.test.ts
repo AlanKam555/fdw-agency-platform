@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { employmentAgencyJsonLd } from "@/lib/seo/structured-data";
+import { employmentAgencyJsonLd, jsonLdScript } from "@/lib/seo/structured-data";
 
 const real = {
   fictionalDemo: false,
@@ -46,5 +46,14 @@ describe("employment agency JSON-LD", () => {
     expect(data?.["@type"]).toBe("EmploymentAgency");
     expect(data?.telephone).toBe("+65 6123 4567");
     expect(data?.identifier).toBe("12C3456");
+  });
+
+  it("escapes script breakout characters", () => {
+    const html = jsonLdScript({ name: "</script><script>alert(1)</script>", note: "a & b" });
+    expect(html).not.toContain("<");
+    expect(html).not.toContain(">");
+    expect(html).not.toContain("&");
+    expect(html).toContain("\\u003c/script\\u003e");
+    expect(html).toContain("\\u0026");
   });
 });

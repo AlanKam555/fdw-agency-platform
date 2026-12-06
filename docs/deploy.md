@@ -38,7 +38,7 @@ Documents and portraits go to S3-compatible storage (`S3_BUCKET`, `S3_REGION`, `
 - Turn on Block Public Access for the bucket.
 - Do not add a public-read policy.
 - Set default encryption. `S3_SSE` defaults to `AES256`. Use `aws:kms` with `S3_KMS_KEY_ID` when the host requires a customer key.
-- The app serves files through authenticated routes or short-lived signed links. A public bucket bypasses that.
+- The app serves files through authenticated routes. A download token is sent in the Authorization header, and responses set `Referrer-Policy: no-referrer`. A public bucket bypasses that.
 - JPEG, PNG, and WebP uploads are re-encoded before they are stored. EXIF orientation is applied, then metadata is dropped. Images already in the bucket keep their original metadata until `npm run images:strip-metadata` is run. It prints a dry-run report. Pass `--apply` only after that report looks right. Do not point it at a database you have not backed up.
 
 Local Compose uses MinIO on `127.0.0.1` only. That is not the production bucket.
@@ -60,9 +60,23 @@ See [auth.md](auth.md). Defaults:
 
 `RATE_LIMIT_DRIVER` defaults to `memory`, which is per process. More than one app instance needs `upstash` (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) or `redis` (`REDIS_URL`). Otherwise each instance keeps its own sign-in failure count.
 
+## AI providers
+
+`AI_ALLOWED_PROVIDERS` defaults to OpenAI when unset. Set `none` or leave it empty to allow no provider. Unknown ids are rejected at call time. `AI_MARKETING_PROVIDERS` and the other feature lists only run providers that are also on that allowlist. A configured key for a provider that is not allowlisted is not used.
+
+Built-in default model names are allowed. Set `AI_ALLOWED_MODELS` before using any other model id. `AZURE_OPENAI_BASE_URL` and `AI_CUSTOM_BASE_URL` are refused unless the same URL is in `AI_ALLOWED_BASE_URLS`. Only `https` URLs are accepted, plus `http` on `localhost` or `127.0.0.1`. The fixed OpenAI-compatible hosts (xAI, Mistral, Groq, DeepSeek, OpenRouter) are not overridden from the environment.
+
+`AI_PII_MINIMISATION` stays on unless it is `false`. It redacts emails, E.164 numbers, local phone numbers for Singapore, Malaysia, Indonesia, the Philippines, Myanmar, India, and Sri Lanka, and passport or national-ID patterns before a prompt is sent.
+
+## Staff assignment
+
+`STAFF_ASSIGNMENT_REQUIRED` is on when it is unset. `false`, `0`, or `off` turns the gate off and logs `access.assignment_opt_out` once. While the gate is on, a staff account can reveal a helper's passport, FIN, or medical notes, and can download that helper's documents, only after an administrator assigns the helper. Household NRIC is allowed only when that staff member is assigned to a helper who is shortlisted, interviewing, or matched with the household. Administrators are not limited by assignment. Desk lists are not filtered by assignment.
+
 ## Bot protection and jobs
 
-`BOT_PROTECTION` is `off`, `turnstile`, or `hcaptcha`. When a provider is selected, the form fails closed if the provider secret is missing or the check fails.
+`BOT_PROTECTION` defaults to `turnstile` in production when it is unset. `off`, `false`, or `0` opts out and logs `bot.protection_off`. Development stays off when it is unset. A selected provider fails closed when its secret or the form token is missing. A missing secret logs `bot.protection_unconfigured` at startup and does not exit. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, or `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`, before public forms should succeed.
+
+`SECURITY_ALERTS` is on unless it is `off`, `false`, or `0`. The opt-out logs `security.alerts_off`. Without `ALERT_WEBHOOK_URL`, production logs `security.alerts_local_only` and keeps the local anomaly log. It does not exit.
 
 In production the retention job enforces when `RETENTION_ENFORCE` is unset. Set `RETENTION_ENFORCE=false` for a dry run. That logs a warning at startup and on every run, and skips deletion and anonymisation. Outside production the job stays a dry run unless `RETENTION_ENFORCE=true`. Run a dry run and read the counts before the first enforced run. `RETENTION_MAX_DELETE_PER_RUN` (default 500) aborts an enforced run that would change more rows than that. Raise it only after the dry-run total is expected. `RETENTION_PURGE_AUDIT` defaults to false. Expired and revoked sessions are deleted on every run, including a dry run. See [retention.md](retention.md).
 
@@ -90,7 +104,7 @@ Confirm them against the agency's own retention schedule and current PDPC guidan
 
 ## Choosing a host
 
-The process binds to `0.0.0.0` and `PORT` (default 3000). The slim runtime image does not include the Prisma CLI. Run `npm run migrate` where the CLI is installed, or use the image target `migrate`. Prefer a Singapore region (`ap-southeast-1`, or the host's Singapore / `sin` region) for Postgres, the bucket, Redis, and the app.
+The process inside the container binds to `0.0.0.0` and `PORT` (default 3000). The Compose file publishes that port on `127.0.0.1` only. Postgres is not published. MinIO is published on `127.0.0.1`. There is no Redis service in this file. Put a reverse proxy on the host if the app should be reachable beyond the machine. The runtime image defaults to `NODE_ENV=production`. The slim runtime image does not include the Prisma CLI. Run `npm run migrate` where the CLI is installed, or use the image target `migrate`. Prefer a Singapore region (`ap-southeast-1`, or the host's Singapore / `sin` region) for Postgres, the bucket, Redis, and the app.
 
 ## Docker Compose on a VPS
 

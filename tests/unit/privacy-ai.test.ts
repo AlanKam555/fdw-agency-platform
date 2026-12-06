@@ -18,6 +18,33 @@ describe("privacy and AI prompt surface", () => {
     expect(text).toContain("00C0000");
   });
 
+  it("redacts international phones and national id numbers without eating a date or a licence", () => {
+    const samples = [
+      "+65 9123 4567",
+      "+6012-345 6789",
+      "012-345 6789",
+      "+62 812-3456-7890",
+      "081234567890",
+      "+63 917 123 4567",
+      "0917 123 4567",
+      "+95 9 123 456 789",
+      "09123456789",
+      "+91 98765 43210",
+      "9876543210",
+      "+94 71 234 5678",
+      "071 234 5678",
+      "900101-14-1234",
+      "1234 5678 9012",
+      "123456789V",
+      "200012345678",
+    ];
+    const text = minimisePii(`Notes ${samples.join(" ")}. Starts 2026-11-28. Licence 00C0000. Fee 800.`);
+    for (const sample of samples) expect(text).not.toContain(sample);
+    expect(text).toContain("2026-11-28");
+    expect(text).toContain("00C0000");
+    expect(text).toContain("800");
+  });
+
   it("wraps untrusted facts and omits the full name", () => {
     const prompt = marketingPrompt("profile", {
       fullName: "Ana Reyes",

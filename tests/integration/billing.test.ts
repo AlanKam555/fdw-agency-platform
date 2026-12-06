@@ -7,6 +7,7 @@ import { POST as createContract, GET as listContracts } from "@/app/api/staff/co
 import { POST as addInvoice } from "@/app/api/staff/contracts/[id]/invoices/route";
 import { POST as setInvoice } from "@/app/api/staff/invoices/[id]/route";
 import { POST as addPayment } from "@/app/api/staff/invoices/[id]/payments/route";
+import { createContract as createContractRow, createInvoice as createInvoiceRow, recordPayment, updateInvoiceStatus } from "@/lib/billing/contracts";
 
 const stamp = `bill-${Date.now()}`;
 const staffEmail = `${stamp}-staff@harbourlight.example`;
@@ -127,5 +128,89 @@ describe("billing records", () => {
     const audit = await prisma.auditLog.findFirst({ where: { action: "billing.payment_recorded", entityType: "PaymentRecord" }, orderBy: { createdAt: "desc" } });
     expect(JSON.stringify(audit?.metadata)).not.toContain("Bank transfer only");
     expect(JSON.stringify(audit?.metadata)).toContain("10000");
+  });
+
+  it("rejects a second concurrent payment or invoice that would overspend", async () => {
+    const passwordHash = await hashPassword("Harbourlight-Dev-1");
+    const raceStaffEmail = `${stamp}-race-staff@harbourlight.example`;
+    const raceEmployerEmail = `${stamp}-race-employer@harbourlight.example`;
+    const staff = await prisma.user.create({
+      data: { email: raceStaffEmail, name: "Race Staff", role: "STAFF", passwordHash, totpSetupDueAt: null },
+    });
+    const employer = await prisma.employer.create({
+      data: {
+        fullName: "Race Household",
+        email: raceEmployerEmail,
+        phone: "+65 6000 2222",
+        householdSize: 2,
+        budgetMinSgd: 500,
+        budgetMaxSgd: 800,
+        startDate: new Date("2026-12-01"),
+        housingType: "HDB",
+        addressArea: "Bedok",
+      },
+    });
+    const contract = await createContractRow({
+      employerId: employer.id,
+      title: "Race fee",
+      feeCents: 10000,
+      startsOn: new Date("2026-12-01"),
+      notes: "",
+      actorId: staff.id,
+      ip: "127.0.0.1",
+    });
+    expect(contract.ok).toBe(true);
+    if (!contract.ok) return;
+    const invoice = await createInvoiceRow({
+      contractId: contract.contract.id,
+      amountCents: 10000,
+      notes: "",
+      actorId: staff.id,
+      ip: "127.0.0.1",
+    });
+    expect(invoice.ok).toBe(true);
+    if (!invoice.ok) return;
+    const issued = await updateInvoiceStatus({ id: invoice.invoice.id, status: "ISSUED", actorId: staff.id, ip: "127.0.0.1" });
+    expect(issued.ok).toBe(true);
+
+    const pay = () =>
+      recordPayment({
+        invoiceId: invoice.invoice.id,
+        amountCents: 10000,
+        paidOn: new Date("2026-12-02"),
+        method: "PAYNOW",
+        reference: "RACE",
+        notes: "",
+        actorId: staff.id,
+        ip: "127.0.0.1",
+      });
+    const [first, second] = await Promise.all([pay(), pay()]);
+    const succeeded = [first, second].filter((result) => result.ok);
+    expect(succeeded).toHaveLength(1);
+    expect(await prisma.paymentRecord.count({ where: { invoiceId: invoice.invoice.id } })).toBe(1);
+
+    const raised = await prisma.serviceContract.update({
+      where: { id: contract.contract.id },
+      data: { feeCents: 20000 },
+    });
+    expect(raised.feeCents).toBe(20000);
+    const bill = () =>
+      createInvoiceRow({
+        contractId: contract.contract.id,
+        amountCents: 10000,
+        notes: "",
+        actorId: staff.id,
+        ip: "127.0.0.1",
+      });
+    const [left, right] = await Promise.all([bill(), bill()]);
+    expect([left, right].filter((result) => result.ok)).toHaveLength(1);
+    const open = await prisma.invoice.aggregate({
+      where: { contractId: contract.contract.id, status: { not: "VOID" } },
+      _sum: { amountCents: true },
+    });
+    expect(open._sum.amountCents).toBe(20000);
+
+    await prisma.employer.delete({ where: { id: employer.id } });
+    await prisma.user.delete({ where: { id: staff.id } });
   });
 });

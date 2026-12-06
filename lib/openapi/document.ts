@@ -24,7 +24,7 @@ export const API_OPERATIONS: ApiOperation[] = [
   { method: "get", path: "/api/cron/reminders", summary: "List or send due reminders", auth: "cron" },
   { method: "get", path: "/api/cron/retention", summary: "Run retention and purge stale sessions", auth: "cron" },
   { method: "post", path: "/api/documents/{id}", summary: "Request a document download with a reason", auth: "documents:staff" },
-  { method: "get", path: "/api/documents/{id}", summary: "Download a document by staff session or signed link", auth: "staff or signed link" },
+  { method: "get", path: "/api/documents/{id}", summary: "Download a document with an Authorization bearer token", auth: "bearer download token" },
   { method: "post", path: "/api/documents", summary: "Upload a document", auth: "session" },
   { method: "post", path: "/api/employer/interviews", summary: "Request an interview", auth: "employer" },
   { method: "post", path: "/api/employer/shortlist", summary: "Shortlist a helper", auth: "employer" },

@@ -10,6 +10,7 @@ export const KEY_PURPOSES = [
   "client-hash",
   "reminder-hash",
   "email-verify",
+  "login-attempt",
 ] as const;
 
 export type KeyPurpose = (typeof KEY_PURPOSES)[number];

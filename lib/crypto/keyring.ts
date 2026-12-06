@@ -73,6 +73,6 @@ export function recoveryMacKey(keyId?: string, env: NodeJS.ProcessEnv = process.
   };
 }
 
-export function authPurposeKey(purpose: "session" | "doc-token" | "unsubscribe" | "client-hash" | "reminder-hash" | "email-verify" | "recovery-code") {
+export function authPurposeKey(purpose: "session" | "doc-token" | "unsubscribe" | "client-hash" | "reminder-hash" | "email-verify" | "recovery-code" | "login-attempt") {
   return derivedKey(purpose);
 }

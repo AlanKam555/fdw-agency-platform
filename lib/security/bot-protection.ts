@@ -2,6 +2,10 @@ import { logEvent } from "@/lib/log";
 
 let warned = false;
 
+export function resetBotProtectionWarningForTests(): void {
+  warned = false;
+}
+
 const BOT_KEYS = ["company_website", "website", "captchaToken", "cf-turnstile-response", "h-captcha-response"] as const;
 
 export function honeypotTripped(payload: Record<string, unknown>): boolean {
@@ -26,10 +30,30 @@ function tokenFrom(payload: Record<string, unknown>): string {
   return "";
 }
 
+/**
+ * Production defaults to turnstile. off, false, or 0 opts out.
+ * Any other unset or unrecognised value stays off outside production.
+ */
 export function botProtectionMode(env: NodeJS.ProcessEnv = process.env): "off" | "turnstile" | "hcaptcha" {
-  const raw = (env.BOT_PROTECTION ?? "off").trim().toLowerCase();
+  const raw = (env.BOT_PROTECTION ?? "").trim().toLowerCase();
+  if (raw === "off" || raw === "false" || raw === "0") return "off";
   if (raw === "turnstile" || raw === "hcaptcha") return raw;
-  return "off";
+  return env.NODE_ENV === "production" ? "turnstile" : "off";
+}
+
+export function warnBotProtection(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV !== "production" || warned) return;
+  const mode = botProtectionMode(env);
+  if (mode === "off") {
+    warned = true;
+    logEvent("warn", "bot.protection_off", {});
+    return;
+  }
+  const secret = mode === "turnstile" ? env.TURNSTILE_SECRET_KEY : env.HCAPTCHA_SECRET_KEY;
+  if (!secret?.trim()) {
+    warned = true;
+    logEvent("warn", "bot.protection_unconfigured", { provider: mode });
+  }
 }
 
 export async function assertHuman(
@@ -38,13 +62,8 @@ export async function assertHuman(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   const mode = botProtectionMode(env);
-  if (mode === "off") {
-    if (env.NODE_ENV === "production" && !warned) {
-      warned = true;
-      logEvent("warn", "bot.protection_off", {});
-    }
-    return true;
-  }
+  warnBotProtection(env);
+  if (mode === "off") return true;
   const secret = mode === "turnstile" ? env.TURNSTILE_SECRET_KEY : env.HCAPTCHA_SECRET_KEY;
   const token = tokenFrom(payload);
   if (!secret || !token) return false;

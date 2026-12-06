@@ -1,5 +1,32 @@
 import { logEvent } from "@/lib/log";
 
+let optOutWarned = false;
+let localWarned = false;
+
+export function resetSecurityAlertsWarningForTests(): void {
+  optOutWarned = false;
+  localWarned = false;
+}
+
+/** On unless SECURITY_ALERTS is off, false, or 0. The opt-out logs a warning once. */
+export function securityAlertsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = (env.SECURITY_ALERTS ?? "").trim().toLowerCase();
+  if (raw === "off" || raw === "false" || raw === "0") {
+    if (!optOutWarned) {
+      optOutWarned = true;
+      logEvent("warn", "security.alerts_off", {});
+    }
+    return false;
+  }
+  return true;
+}
+
+export function warnSecurityAlerts(env: NodeJS.ProcessEnv = process.env): void {
+  if (!securityAlertsEnabled(env) || env.NODE_ENV !== "production" || env.ALERT_WEBHOOK_URL?.trim() || localWarned) return;
+  localWarned = true;
+  logEvent("warn", "security.alerts_local_only", {});
+}
+
 export type AnomalyKind =
   | "access.quota_exceeded"
   | "access.bulk_reveal"
@@ -13,6 +40,7 @@ export async function notifyAnomaly(input: {
   actorId?: string | null;
   count?: number;
 }): Promise<void> {
+  if (!securityAlertsEnabled()) return;
   const url = process.env.ALERT_WEBHOOK_URL?.trim();
   if (!url) {
     logEvent("warn", "security.anomaly", {

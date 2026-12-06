@@ -95,19 +95,40 @@ export function embeddingModelName(id: ProviderId): string {
   return process.env[`AI_${id.toUpperCase()}_EMBEDDING_MODEL`]?.trim() || DEFAULT_EMBEDDINGS[id] || "text-embedding-3-small";
 }
 
-export function providerChain(feature: AiFeature): ProviderId[] {
-  const featureEnv: Record<AiFeature, string> = {
-    marketing: "AI_MARKETING_PROVIDERS",
-    matching: "AI_MATCHING_PROVIDERS",
-    explanation: "AI_EXPLANATION_PROVIDERS",
-    embedding: "AI_EMBEDDING_PROVIDERS",
-  };
-  const listed = parseProviderList(process.env[featureEnv[feature]]);
-  if (listed.length) return listed;
-  const legacy = parseProviderList(process.env.AI_PROVIDER);
-  if (legacy.length) return legacy;
-  const configured = PROVIDER_IDS.filter(providerConfigured);
-  return configured.length ? configured : ["openai"];
+const FEATURE_ENV: Record<AiFeature, string> = {
+  marketing: "AI_MARKETING_PROVIDERS",
+  matching: "AI_MATCHING_PROVIDERS",
+  explanation: "AI_EXPLANATION_PROVIDERS",
+  embedding: "AI_EMBEDDING_PROVIDERS",
+};
+
+/**
+ * Deny by default. Unset means openai only. Empty or "none" means no provider.
+ * An unknown id throws so a typo cannot fall through to every configured host.
+ */
+export function allowlistedProviders(env: NodeJS.ProcessEnv = process.env): ProviderId[] {
+  const raw = env.AI_ALLOWED_PROVIDERS;
+  const value = raw === undefined ? "openai" : raw;
+  if (!value.trim() || value.trim().toLowerCase() === "none") return [];
+  const parsed = readProviderList(value);
+  if (parsed.unknown.length) {
+    throw new Error(`Unknown AI provider: ${parsed.unknown.join(", ")}.`);
+  }
+  return parsed.ids;
+}
+
+export function providerChain(feature: AiFeature, env: NodeJS.ProcessEnv = process.env): ProviderId[] {
+  const allow = new Set(allowlistedProviders(env));
+  const listed = readProviderList(env[FEATURE_ENV[feature]]);
+  if (listed.unknown.length) {
+    throw new Error(`Unknown AI provider: ${listed.unknown.join(", ")}.`);
+  }
+  const legacy = readProviderList(env.AI_PROVIDER);
+  if (!listed.ids.length && legacy.unknown.length) {
+    throw new Error(`Unknown AI provider: ${legacy.unknown.join(", ")}.`);
+  }
+  const chosen = listed.ids.length ? listed.ids : legacy.ids.length ? legacy.ids : [...allow];
+  return chosen.filter((id) => allow.has(id));
 }
 
 /** Operator assertion. The app cannot see the vendor's retention dashboard. */
@@ -126,27 +147,71 @@ export function knownEmbeddingModelNames(): string[] {
   return [...names];
 }
 
+export function modelAllowlisted(id: ProviderId, name: string, kind: "chat" | "embedding"): boolean {
+  const builtin = kind === "chat" ? DEFAULT_MODELS[id] : DEFAULT_EMBEDDINGS[id];
+  const extras = (process.env.AI_ALLOWED_MODELS ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (builtin && name === builtin) return true;
+  return extras.includes(name);
+}
+
+export function providerCallPermitted(id: ProviderId, kind: "chat" | "embedding" = "chat"): boolean {
+  try {
+    assertProviderCall(id, kind);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function runnableProviders(feature: AiFeature): ProviderId[] {
-  return providerChain(feature).filter((id) => providerConfigured(id) && providerAllowedForData(id));
+  return providerChain(feature).filter((id) => {
+    if (!providerConfigured(id) || !providerAllowedForData(id)) return false;
+    if (feature === "embedding") return providerCallPermitted(id, "embedding") && Boolean(DEFAULT_EMBEDDINGS[id] || process.env[`AI_${id.toUpperCase()}_EMBEDDING_MODEL`]);
+    return providerCallPermitted(id, "chat");
+  });
 }
 
 export function hasFeatureCredentials(feature: AiFeature): boolean {
   return runnableProviders(feature).length > 0;
 }
 
-/** Safe for an admin page. Model names only. Never includes credentials. */
+/** Safe for an admin page. Model names only. Never includes credentials. An invalid allowlist does not throw. */
 export function providerDirectory() {
-  return PROVIDER_IDS.map((id) => ({
-    id,
-    configured: providerConfigured(id),
-    model: providerModel(id),
-    embeddingModel: DEFAULT_EMBEDDINGS[id] ? embeddingModelName(id) : "",
-    features: AI_FEATURES.filter((feature) => providerChain(feature).includes(id)),
-    zeroRetentionListed: parseProviderList(process.env.AI_ZERO_RETENTION_PROVIDERS).includes(id),
-  }));
+  let allow: ProviderId[] = [];
+  let allowError = "";
+  try {
+    allow = allowlistedProviders();
+  } catch (error) {
+    allowError = error instanceof Error ? error.message : "AI provider allowlist is invalid.";
+  }
+  return PROVIDER_IDS.map((id) => {
+    let features: AiFeature[] = [];
+    if (!allowError) {
+      try {
+        features = AI_FEATURES.filter((feature) => providerChain(feature).includes(id));
+      } catch {
+        features = [];
+      }
+    }
+    const model = providerModel(id);
+    return {
+      id,
+      configured: providerConfigured(id),
+      model,
+      embeddingModel: DEFAULT_EMBEDDINGS[id] ? embeddingModelName(id) : "",
+      features,
+      allowed: !allowError && allow.includes(id) && modelAllowlisted(id, model, "chat"),
+      allowError,
+      zeroRetentionListed: readProviderList(process.env.AI_ZERO_RETENTION_PROVIDERS).ids.includes(id),
+    };
+  });
 }
 
 export function languageModelFor(id: ProviderId): LanguageModel {
+  assertProviderCall(id, "chat");
   const name = providerModel(id);
   if (id === "anthropic") return anthropic(name);
   if (id === "google") return google(name);
@@ -178,6 +243,11 @@ export function languageModelFor(id: ProviderId): LanguageModel {
 }
 
 export function embeddingModelFor(id: ProviderId): EmbeddingModel | null {
+  try {
+    assertProviderCall(id, "embedding");
+  } catch {
+    return null;
+  }
   const name = embeddingModelName(id);
   if (id === "openai") return createOpenAI({ apiKey: process.env.OPENAI_API_KEY || "" }).embedding(name);
   if (id === "azure") {
@@ -206,12 +276,64 @@ export function embeddingModelFor(id: ProviderId): EmbeddingModel | null {
   return createOpenAI({ apiKey: process.env[spec.env] || "", baseURL: spec.baseURL }).embedding(name);
 }
 
-function parseProviderList(value: string | undefined): ProviderId[] {
-  if (!value?.trim()) return [];
+function readProviderList(value: string | undefined): { ids: ProviderId[]; unknown: string[] } {
+  if (!value?.trim()) return { ids: [], unknown: [] };
   const ids: ProviderId[] = [];
+  const unknown: string[] = [];
   for (const part of value.split(",")) {
     const id = part.trim().toLowerCase();
-    if (isProviderId(id) && !ids.includes(id)) ids.push(id);
+    if (!id) continue;
+    if (!isProviderId(id)) {
+      if (!unknown.includes(id)) unknown.push(id);
+      continue;
+    }
+    if (!ids.includes(id)) ids.push(id);
   }
-  return ids;
+  return { ids, unknown };
+}
+
+function parseProviderList(value: string | undefined): ProviderId[] {
+  return readProviderList(value).ids;
+}
+
+function allowedBaseUrls(): URL[] {
+  const urls: URL[] = [];
+  for (const part of (process.env.AI_ALLOWED_BASE_URLS ?? "").split(",")) {
+    const raw = part.trim();
+    if (!raw) continue;
+    try {
+      urls.push(new URL(raw));
+    } catch {
+      continue;
+    }
+  }
+  return urls;
+}
+
+function baseUrlPermitted(raw: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  const localHttp = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+  if (url.protocol !== "https:" && !localHttp) return false;
+  if (url.username || url.password) return false;
+  const target = url.toString().replace(/\/$/, "");
+  return allowedBaseUrls().some((allowed) => allowed.toString().replace(/\/$/, "") === target);
+}
+
+function assertProviderCall(id: ProviderId, kind: "chat" | "embedding"): void {
+  if (!allowlistedProviders().includes(id)) {
+    throw new Error(`AI provider is not allowlisted: ${id}.`);
+  }
+  const name = kind === "chat" ? providerModel(id) : embeddingModelName(id);
+  if (!modelAllowlisted(id, name, kind)) {
+    throw new Error(`AI model is not allowlisted: ${id}.`);
+  }
+  if (id === "azure" || id === "custom") {
+    const raw = (id === "azure" ? process.env.AZURE_OPENAI_BASE_URL : process.env.AI_CUSTOM_BASE_URL)?.trim() ?? "";
+    if (!baseUrlPermitted(raw)) throw new Error("AI base URL is not allowlisted.");
+  }
 }

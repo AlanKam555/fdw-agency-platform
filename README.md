@@ -18,13 +18,13 @@ Use Node.js 26 and PostgreSQL 16. Every value in [`.env.example`](.env.example) 
 ### Docker
 
 ```bash
-docker compose up --build
+NODE_ENV=development BCRYPT_COST=4 docker compose up --build
 ```
 
-Open http://localhost:3000. Postgres keeps its data in the `pgdata` volume. Compose runs migrations in a separate `migrate` service before the app starts. The app container does not migrate on startup. See [docs/deploy.md](docs/deploy.md). Compose starts a private MinIO bucket for documents. The image is a Chainguard MinIO build, because `minio/minio` is no longer anonymously pullable. To load the fictional Harbourlight accounts as well:
+Open http://localhost:3000. The app port is published on `127.0.0.1` only. Postgres is not published. Postgres keeps its data in the `pgdata` volume. Compose runs migrations in a separate `migrate` service before the app starts. The app container does not migrate on startup. See [docs/deploy.md](docs/deploy.md). Compose starts a private MinIO bucket for documents. The image is a Chainguard MinIO build, because `minio/minio` is no longer anonymously pullable. Compose defaults to `NODE_ENV=production`, which refuses to boot without real secrets. The command above opts into the local secret generator. To load the fictional Harbourlight accounts as well:
 
 ```bash
-SEED_DEMO=true docker compose up --build
+NODE_ENV=development BCRYPT_COST=4 SEED_DEMO=true docker compose up --build
 ```
 
 Do not set `SEED_DEMO=true` on a database that holds real people. The demo password is `Harbourlight-Dev-1`.
@@ -71,7 +71,7 @@ Fairness rules are in [docs/matching-fairness.md](docs/matching-fairness.md). MO
 
 Next.js App Router, TypeScript, Tailwind, Prisma, PostgreSQL, Zod, and the Vercel AI SDK. Auth is a signed cookie so the app runs without an identity provider. The session shape is documented in [docs/auth.md](docs/auth.md) so it can be swapped for Clerk.
 
-AI drafts and match explanations use a labelled template until a provider key in `.env.example` is set. `AI_MARKETING_PROVIDERS`, `AI_EXPLANATION_PROVIDERS`, and `AI_EMBEDDING_PROVIDERS` are comma-separated fallback lists. The admin settings page shows which providers are configured and never shows a key.
+AI drafts and match explanations use a labelled template until a provider key in `.env.example` is set. `AI_ALLOWED_PROVIDERS` defaults to `openai` when unset. `none` or an empty value allows no provider. Unknown ids and base URLs are rejected. Feature lists (`AI_MARKETING_PROVIDERS`, `AI_EXPLANATION_PROVIDERS`, `AI_EMBEDDING_PROVIDERS`, and the matching list) are intersected with that allowlist. The admin settings page shows which providers are configured and allowlisted, and never shows a key.
 
 The rate limiter defaults to process memory. Set `RATE_LIMIT_DRIVER` to `upstash` or `redis` when you run more than one instance. See `.env.example`.
 
@@ -135,7 +135,7 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `TRUSTED_PROXY_HOPS` | How many proxies append to X-Forwarded-For. Default 0 ignores that header |
 | `CLIENT_IP_HEADER` | Optional platform IP header. Used only when that header is present |
 | `EMAIL_VERIFY_HOURS` | Confirmation link lifetime. Default 24 |
-| `BOT_PROTECTION` | `off`, `turnstile`, or `hcaptcha`. Off does not block forms |
+| `BOT_PROTECTION` | Production defaults to `turnstile` when unset. `off`, `false`, or `0` opts out and logs a warning. Development stays off when unset. A selected provider fails closed without its secret |
 | `EMAIL_DRIVER` | `console` (default), `smtp`, `resend`, or `ses` |
 | `EMAIL_FROM` | From address for SMTP, and the fallback for Resend and SES |
 | `REMINDERS_SEND` | `true` sends. Anything else is a dry run |
@@ -154,12 +154,16 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `AI_EMBED_MAX_CHARS` | Free-text cap before an embedding. Default 600 |
 | `AI_EMBED_CONCURRENCY` | Parallel single-embedding calls when a batch call is unavailable. Default 4 |
 | `AI_EMBED_TIMEOUT_MS` | Overall embedding timeout. Default 20000 |
-| `AI_PII_MINIMISATION` | Default on. Set `false` to send unredacted notes to a provider |
+| `AI_ALLOWED_PROVIDERS` | Deny by default. Unset means `openai` only. `none` or empty allows none. Unknown ids are rejected |
+| `AI_ALLOWED_MODELS` | Extra chat or embedding model ids. Built-in defaults stay allowed when this is empty |
+| `AI_ALLOWED_BASE_URLS` | Required for `azure` and `custom`. `https` only, except `http` on localhost or 127.0.0.1 |
+| `AI_PII_MINIMISATION` | Default on. Redacts emails, E.164 numbers, local phones for SG, MY, ID, PH, MM, IN, and LK, and passport or ID-like numbers. Set `false` to send unredacted notes |
 | `AI_REQUIRE_ZERO_RETENTION` | Default false. `true` allows only providers listed in `AI_ZERO_RETENTION_PROVIDERS` |
 | `AI_ZERO_RETENTION_PROVIDERS` | Comma-separated provider ids the operator asserts are configured for zero retention |
-| `STAFF_ASSIGNMENT_REQUIRED` | Default false. `true` limits staff file access to assigned candidates. Admins are exempt |
+| `STAFF_ASSIGNMENT_REQUIRED` | Default on (unset counts as on). `false` opts out and logs a warning. When on, staff can reveal helper files and household NRIC only for assigned helpers. Admins are exempt |
 | `REVEAL_HOURLY_QUOTA` / `REVEAL_DAILY_QUOTA` | Sensitive-field reveals per staff user. Defaults 15 and 40 |
 | `DOWNLOAD_HOURLY_QUOTA` / `DOWNLOAD_DAILY_QUOTA` | Document downloads per staff user. Defaults 30 and 80 |
+| `SECURITY_ALERTS` | On unless `off`, `false`, or `0`. The opt-out logs a warning. Production without a webhook logs that alerts stay local and does not exit |
 | `ALERT_WEBHOOK_URL` | Optional Slack or generic webhook for quota, MFA, and lockout anomalies |
 | `MFA_FAIL_HOURLY_ALERT` / `LOCKOUT_HOURLY_ALERT` | Hourly counts that fire one anomaly alert. Defaults 10 and 8 |
 | `AUDIT_SINK` | Empty, `webhook`, or `s3`. Copies each new audit row. A failure does not block the action |

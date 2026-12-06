@@ -40,7 +40,7 @@ Use a short imperative subject, optionally with a conventional prefix (`feat`, `
 1. Add the id to `PROVIDER_IDS` in `lib/ai/providers.ts`.
 2. Teach `providerConfigured`, `languageModelFor`, and, if the host can embed, `embeddingModelFor` how to read that provider's environment variables.
 3. Document the variables in `.env.example` with empty values.
-4. Add the id to a feature list (`AI_MARKETING_PROVIDERS` or another `AI_*_PROVIDERS` variable) when you want it used.
+4. Add the id to `AI_ALLOWED_PROVIDERS` and to a feature list (`AI_MARKETING_PROVIDERS` or another `AI_*_PROVIDERS` variable) when you want it used. A new default model belongs in `DEFAULT_MODELS`. Any other model name must be documented as an `AI_ALLOWED_MODELS` entry. `azure` and `custom` also need the base URL in `AI_ALLOWED_BASE_URLS`.
 5. Extend the provider fallback test so an unconfigured id is skipped.
 
 Keys stay on the server. The settings page may show the model name and a yes/no for configuration. It must not show the key.

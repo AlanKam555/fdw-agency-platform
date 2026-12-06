@@ -52,7 +52,7 @@ describe("bot protection default", () => {
   });
 
   it("allows the Turnstile host in a production policy when the variable is unset", () => {
-    process.env.NODE_ENV = "production";
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     delete process.env.BOT_PROTECTION;
     expect(contentSecurityPolicy("abcDEF123", false)).toContain("https://challenges.cloudflare.com");
   });
@@ -62,7 +62,7 @@ describe("security alerts default", () => {
   it("stays on unless opted out, and the opt-out does not call the webhook", async () => {
     delete process.env.SECURITY_ALERTS;
     expect(securityAlertsEnabled()).toBe(true);
-    process.env.NODE_ENV = "production";
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     delete process.env.ALERT_WEBHOOK_URL;
     warnSecurityAlerts();
     warnSecurityAlerts();

@@ -37,7 +37,7 @@ export default async function SettingsPage() {
         </p>
         <p>
           AI calls {process.env.AI_REQUIRE_ZERO_RETENTION === "true" ? "are limited to providers listed in AI_ZERO_RETENTION_PROVIDERS" : "are not limited to a zero-retention list"}.
-          That list is an operator assertion. This app cannot see the vendor dashboard. PII minimisation is {process.env.AI_PII_MINIMISATION === "false" ? "off" : "on"}.
+          That list is an operator assertion. This app cannot see the vendor dashboard. Only providers in AI_ALLOWED_PROVIDERS are called. Unset means openai only. PII minimisation is {process.env.AI_PII_MINIMISATION === "false" ? "off" : "on"}.
         </p>
         <p>
           Staff assignment gate: {assignmentRequired() ? "on" : "off"}. Set STAFF_ASSIGNMENT_REQUIRED=false to opt out. Admins are exempt.
@@ -57,14 +57,16 @@ export default async function SettingsPage() {
             <tr className="text-left">
               <th>Provider</th>
               <th>Configured</th>
+              <th>Allowlisted</th>
               <th>Model</th>
             </tr>
           </thead>
           <tbody>
-            {providers.map((provider: { id: string; configured: boolean; model: string }) => (
+            {providers.map((provider: { id: string; configured: boolean; allowed: boolean; model: string; allowError: string }) => (
               <tr key={provider.id}>
                 <td>{provider.id}</td>
                 <td>{provider.configured ? "yes" : "no"}</td>
+                <td>{provider.allowError ? "invalid list" : provider.allowed ? "yes" : "no"}</td>
                 <td>{provider.model}</td>
               </tr>
             ))}

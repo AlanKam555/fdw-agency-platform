@@ -71,7 +71,7 @@ Fairness rules are in [docs/matching-fairness.md](docs/matching-fairness.md). MO
 
 Next.js App Router, TypeScript, Tailwind, Prisma, PostgreSQL, Zod, and the Vercel AI SDK. Auth is a signed cookie so the app runs without an identity provider. The session shape is documented in [docs/auth.md](docs/auth.md) so it can be swapped for Clerk.
 
-AI drafts and match explanations use a labelled template until a provider key in `.env.example` is set. `AI_MARKETING_PROVIDERS`, `AI_EXPLANATION_PROVIDERS`, and `AI_EMBEDDING_PROVIDERS` are comma-separated fallback lists. The admin settings page shows which providers are configured and never shows a key.
+AI drafts and match explanations use a labelled template until a provider key in `.env.example` is set. `AI_ALLOWED_PROVIDERS` defaults to `openai` when unset. `none` or an empty value allows no provider. Unknown ids and base URLs are rejected. Feature lists (`AI_MARKETING_PROVIDERS`, `AI_EXPLANATION_PROVIDERS`, `AI_EMBEDDING_PROVIDERS`, and the matching list) are intersected with that allowlist. The admin settings page shows which providers are configured and allowlisted, and never shows a key.
 
 The rate limiter defaults to process memory. Set `RATE_LIMIT_DRIVER` to `upstash` or `redis` when you run more than one instance. See `.env.example`.
 
@@ -154,7 +154,10 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `AI_EMBED_MAX_CHARS` | Free-text cap before an embedding. Default 600 |
 | `AI_EMBED_CONCURRENCY` | Parallel single-embedding calls when a batch call is unavailable. Default 4 |
 | `AI_EMBED_TIMEOUT_MS` | Overall embedding timeout. Default 20000 |
-| `AI_PII_MINIMISATION` | Default on. Set `false` to send unredacted notes to a provider |
+| `AI_ALLOWED_PROVIDERS` | Deny by default. Unset means `openai` only. `none` or empty allows none. Unknown ids are rejected |
+| `AI_ALLOWED_MODELS` | Extra chat or embedding model ids. Built-in defaults stay allowed when this is empty |
+| `AI_ALLOWED_BASE_URLS` | Required for `azure` and `custom`. `https` only, except `http` on localhost or 127.0.0.1 |
+| `AI_PII_MINIMISATION` | Default on. Redacts emails, E.164 numbers, local phones for SG, MY, ID, PH, MM, IN, and LK, and passport or ID-like numbers. Set `false` to send unredacted notes |
 | `AI_REQUIRE_ZERO_RETENTION` | Default false. `true` allows only providers listed in `AI_ZERO_RETENTION_PROVIDERS` |
 | `AI_ZERO_RETENTION_PROVIDERS` | Comma-separated provider ids the operator asserts are configured for zero retention |
 | `STAFF_ASSIGNMENT_REQUIRED` | Default on (unset counts as on). `false` opts out and logs a warning. When on, staff can reveal helper files and household NRIC only for assigned helpers. Admins are exempt |

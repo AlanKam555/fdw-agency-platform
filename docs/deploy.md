@@ -60,6 +60,14 @@ See [auth.md](auth.md). Defaults:
 
 `RATE_LIMIT_DRIVER` defaults to `memory`, which is per process. More than one app instance needs `upstash` (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`) or `redis` (`REDIS_URL`). Otherwise each instance keeps its own sign-in failure count.
 
+## AI providers
+
+`AI_ALLOWED_PROVIDERS` defaults to OpenAI when unset. Set `none` or leave it empty to allow no provider. Unknown ids are rejected at call time. `AI_MARKETING_PROVIDERS` and the other feature lists only run providers that are also on that allowlist. A configured key for a provider that is not allowlisted is not used.
+
+Built-in default model names are allowed. Set `AI_ALLOWED_MODELS` before using any other model id. `AZURE_OPENAI_BASE_URL` and `AI_CUSTOM_BASE_URL` are refused unless the same URL is in `AI_ALLOWED_BASE_URLS`. Only `https` URLs are accepted, plus `http` on `localhost` or `127.0.0.1`. The fixed OpenAI-compatible hosts (xAI, Mistral, Groq, DeepSeek, OpenRouter) are not overridden from the environment.
+
+`AI_PII_MINIMISATION` stays on unless it is `false`. It redacts emails, E.164 numbers, local phone numbers for Singapore, Malaysia, Indonesia, the Philippines, Myanmar, India, and Sri Lanka, and passport or national-ID patterns before a prompt is sent.
+
 ## Staff assignment
 
 `STAFF_ASSIGNMENT_REQUIRED` is on when it is unset. `false`, `0`, or `off` turns the gate off and logs `access.assignment_opt_out` once. While the gate is on, a staff account can reveal a helper's passport, FIN, or medical notes, and can download that helper's documents, only after an administrator assigns the helper. Household NRIC is allowed only when that staff member is assigned to a helper who is shortlisted, interviewing, or matched with the household. Administrators are not limited by assignment. Desk lists are not filtered by assignment.

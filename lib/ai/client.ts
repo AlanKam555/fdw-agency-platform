@@ -12,6 +12,7 @@ import {
   providerModel,
   runnableProviders,
   providerAllowedForData,
+  providerCallPermitted,
   type AiFeature,
   type ProviderId,
 } from "@/lib/ai/providers";
@@ -20,7 +21,9 @@ export type { AiFeature, ProviderId };
 export { hasFeatureCredentials, hasFeatureCredentials as hasAiCredentials, providerDirectory, runnableProviders };
 
 export function configuredProvider(): ProviderId {
-  return runnableProviders("explanation")[0] ?? providerChain("explanation")[0] ?? "openai";
+  const id = runnableProviders("explanation")[0] ?? providerChain("explanation")[0];
+  if (!id) throw new Error("No AI provider is allowlisted.");
+  return id;
 }
 
 function timeoutMs(): number {
@@ -83,7 +86,7 @@ export async function generateStructured<T>(options: {
   try {
     const result = await runProviderChain({
       providers: providerChain(options.feature),
-      configured: (id) => providerConfigured(id) && providerAllowedForData(id),
+      configured: (id) => providerConfigured(id) && providerAllowedForData(id) && providerCallPermitted(id, "chat"),
       maxRetries,
       backoffMs,
       run: async (provider) => {

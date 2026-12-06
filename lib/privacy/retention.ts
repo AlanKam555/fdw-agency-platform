@@ -5,7 +5,14 @@ import { writeAudit } from "@/lib/audit";
 import { logEvent } from "@/lib/log";
 import { financialRecordYears, PRIVACY_POLICY } from "@/lib/privacy/policy";
 import { redactCandidate, redactEmployer } from "@/lib/privacy/redact";
+import {
+  retentionMaxDeletePerRun,
+  retentionMode,
+  warnIfRetentionDisabled,
+} from "@/lib/privacy/retention-mode";
 import { reconcileDeletionOutbox } from "@/lib/storage/deletion-outbox";
+
+export { retentionMaxDeletePerRun, retentionMode, warnIfRetentionDisabled } from "@/lib/privacy/retention-mode";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const RETENTION_BATCH = 50;
@@ -36,12 +43,24 @@ export type RetentionCounts = {
   workerFees: number;
 };
 
+export type RetentionKept = {
+  candidates: number;
+  employers: number;
+  serviceContracts: number;
+  invoices: number;
+  payments: number;
+  workerFees: number;
+};
+
 export type RetentionReport = {
   asOf: string;
   enforced: boolean;
+  aborted: boolean;
   auditPurged: boolean;
   limited: boolean;
+  maxDelete: number;
   counts: RetentionCounts;
+  kept: RetentionKept;
   processed: RetentionCounts;
   sessions: SessionPurgeCounts;
   note: string;
@@ -104,12 +123,40 @@ export function recordIsDue(createdAt: Date, now: Date, windowDays: number): boo
   return now.getTime() - createdAt.getTime() >= windowDays * DAY_MS;
 }
 
-export function retentionMode(): { enforce: boolean; purgeAudit: boolean } {
-  return {
-    enforce: process.env.RETENTION_ENFORCE === "true",
-    purgeAudit: process.env.RETENTION_PURGE_AUDIT === "true",
-  };
+/** Sum of rows an enforced run would change. Sessions are purged on every run and are not included. */
+export function retentionDestructiveTotal(counts: RetentionCounts, purgeAudit: boolean): number {
+  const personal =
+    counts.enquiries +
+    counts.candidates +
+    counts.employers +
+    counts.unverifiedAccounts +
+    counts.matchExplanations +
+    counts.outcomeNotes +
+    counts.interviewNotes +
+    counts.marketingDrafts +
+    counts.testimonials +
+    counts.serviceContracts +
+    counts.invoices +
+    counts.payments +
+    counts.workerFees;
+  return personal + (purgeAudit ? counts.auditLogs : 0);
 }
+
+/** There is no legal-hold column. These relations stand in for one. */
+const protectedCandidate = {
+  OR: [
+    { placementOutcomes: { some: { endedOn: null } } },
+    { workerFees: { some: { contract: { is: { status: "ACTIVE" as const } } } } },
+  ],
+};
+
+const protectedEmployer = {
+  OR: [
+    { contracts: { some: { status: "ACTIVE" as const } } },
+    { contracts: { some: { invoices: { some: { status: "ISSUED" as const } } } } },
+    { placementOutcomes: { some: { endedOn: null } } },
+  ],
+};
 
 async function purgeAuditPrefix(dueBefore: Date, limit: number): Promise<number> {
   const legacy = await prisma.auditLog.findMany({
@@ -149,52 +196,99 @@ async function purgeAuditPrefix(dueBefore: Date, limit: number): Promise<number>
   return removed + prefix.length;
 }
 
-async function anonymiseFinancial(dueBefore: Date, now: Date): Promise<
-  Pick<RetentionCounts, "serviceContracts" | "invoices" | "payments" | "workerFees">
-> {
-  const where = { anonymisedAt: null, createdAt: { lte: dueBefore } };
+function financialWhere(dueBefore: Date) {
+  return {
+    contract: { anonymisedAt: null, createdAt: { lte: dueBefore }, status: { not: "ACTIVE" as const } },
+    invoice: { anonymisedAt: null, createdAt: { lte: dueBefore }, status: { not: "ISSUED" as const } },
+    payment: {
+      anonymisedAt: null,
+      createdAt: { lte: dueBefore },
+      invoice: { status: { not: "ISSUED" as const } },
+    },
+    workerFee: {
+      anonymisedAt: null,
+      createdAt: { lte: dueBefore },
+      NOT: { contract: { is: { status: "ACTIVE" as const } } },
+    },
+  };
+}
+
+async function anonymiseFinancial(dueBefore: Date, now: Date): Promise<{
+  counts: Pick<RetentionCounts, "serviceContracts" | "invoices" | "payments" | "workerFees">;
+  ids: { serviceContracts: string[]; invoices: string[]; payments: string[]; workerFees: string[] };
+}> {
+  const where = financialWhere(dueBefore);
   const [contracts, invoices, payments, fees] = await Promise.all([
-    prisma.serviceContract.findMany({ where, select: { id: true }, orderBy: { createdAt: "asc" }, take: RETENTION_BATCH }),
-    prisma.invoice.findMany({ where, select: { id: true }, orderBy: { createdAt: "asc" }, take: RETENTION_BATCH }),
-    prisma.paymentRecord.findMany({ where, select: { id: true }, orderBy: { createdAt: "asc" }, take: RETENTION_BATCH }),
-    prisma.workerFee.findMany({ where, select: { id: true }, orderBy: { createdAt: "asc" }, take: RETENTION_BATCH }),
+    prisma.serviceContract.findMany({
+      where: where.contract,
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
+      take: RETENTION_BATCH,
+    }),
+    prisma.invoice.findMany({
+      where: where.invoice,
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
+      take: RETENTION_BATCH,
+    }),
+    prisma.paymentRecord.findMany({
+      where: where.payment,
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
+      take: RETENTION_BATCH,
+    }),
+    prisma.workerFee.findMany({
+      where: where.workerFee,
+      select: { id: true },
+      orderBy: { createdAt: "asc" },
+      take: RETENTION_BATCH,
+    }),
   ]);
-  const result = { serviceContracts: 0, invoices: 0, payments: 0, workerFees: 0 };
-  if (contracts.length) {
-    const updated = await prisma.serviceContract.updateMany({
-      where: { id: { in: contracts.map((row) => row.id) } },
-      data: { title: "Anonymised", notes: "", anonymisedAt: now },
-    });
-    result.serviceContracts = updated.count;
-  }
-  if (invoices.length) {
-    const updated = await prisma.invoice.updateMany({
-      where: { id: { in: invoices.map((row) => row.id) } },
-      data: { notes: "", anonymisedAt: now },
-    });
-    result.invoices = updated.count;
-  }
-  if (payments.length) {
-    const updated = await prisma.paymentRecord.updateMany({
-      where: { id: { in: payments.map((row) => row.id) } },
-      data: { reference: "", notes: "", anonymisedAt: now },
-    });
-    result.payments = updated.count;
-  }
-  if (fees.length) {
-    const updated = await prisma.workerFee.updateMany({
-      where: { id: { in: fees.map((row) => row.id) } },
-      data: { candidateId: null, anonymisedAt: now },
-    });
-    result.workerFees = updated.count;
-  }
-  return result;
+  const ids = {
+    serviceContracts: contracts.map((row) => row.id),
+    invoices: invoices.map((row) => row.id),
+    payments: payments.map((row) => row.id),
+    workerFees: fees.map((row) => row.id),
+  };
+  const counts = { serviceContracts: 0, invoices: 0, payments: 0, workerFees: 0 };
+  await prisma.$transaction(async (tx) => {
+    if (ids.serviceContracts.length) {
+      const updated = await tx.serviceContract.updateMany({
+        where: { id: { in: ids.serviceContracts } },
+        data: { title: "Anonymised", notes: "", anonymisedAt: now },
+      });
+      counts.serviceContracts = updated.count;
+    }
+    if (ids.invoices.length) {
+      const updated = await tx.invoice.updateMany({
+        where: { id: { in: ids.invoices } },
+        data: { notes: "", anonymisedAt: now },
+      });
+      counts.invoices = updated.count;
+    }
+    if (ids.payments.length) {
+      const updated = await tx.paymentRecord.updateMany({
+        where: { id: { in: ids.payments } },
+        data: { reference: "", notes: "", anonymisedAt: now },
+      });
+      counts.payments = updated.count;
+    }
+    if (ids.workerFees.length) {
+      const updated = await tx.workerFee.updateMany({
+        where: { id: { in: ids.workerFees } },
+        data: { candidateId: null, anonymisedAt: now },
+      });
+      counts.workerFees = updated.count;
+    }
+  });
+  return { counts, ids };
 }
 
 export async function runRetention(options?: {
   now?: Date;
   enforce?: boolean;
   purgeAudit?: boolean;
+  maxDelete?: number;
   ip?: string;
 }): Promise<RetentionReport> {
   const now = options?.now ?? new Date();
@@ -216,13 +310,19 @@ export async function runRetention(options?: {
   const cacheBefore = daysAgo(now, rules.embeddingCacheDays);
   const unverifiedBefore = daysAgo(now, rules.unverifiedAccountDays);
   const financialBefore = yearsBefore(now, financialRecordYears());
-  const financialWhere = { anonymisedAt: null, createdAt: { lte: financialBefore } };
+  const money = financialWhere(financialBefore);
   const unverifiedWhere = {
     emailVerifiedAt: null,
-    role: { in: ["EMPLOYER", "CANDIDATE"] as ["EMPLOYER", "CANDIDATE"] },
     createdAt: { lt: unverifiedBefore },
+    OR: [
+      {
+        role: "CANDIDATE" as const,
+        candidate: { is: { status: "APPLIED" as const, NOT: protectedCandidate } },
+      },
+      { role: "EMPLOYER" as const, employer: { is: null }, candidate: { is: null } },
+    ],
   };
-  const candidateWhere = {
+  const candidateDue = {
     redactedAt: null,
     OR: [
       { status: { in: ["REJECTED", "WITHDRAWN"] as CandidateStatus[] }, updatedAt: { lt: rejectedBefore } },
@@ -231,12 +331,38 @@ export async function runRetention(options?: {
       { status: "DEPLOYED" as const, updatedAt: { lt: deployedBefore } },
     ],
   };
-  const employerWhere = {
+  const candidateWhere = { AND: [candidateDue, { NOT: protectedCandidate }] };
+  const employerDue = {
     redactedAt: null,
     OR: [
       { updatedAt: { lt: activeBefore }, placementOutcomes: { none: {} } },
       { updatedAt: { lt: deployedBefore }, placementOutcomes: { some: {} } },
     ],
+  };
+  const employerWhere = { AND: [employerDue, { NOT: protectedEmployer }] };
+  const matchWhere = {
+    createdAt: { lt: deployedBefore },
+    NOT: { explanation: "" },
+    candidate: { is: { NOT: protectedCandidate } },
+    employer: { is: { NOT: protectedEmployer } },
+  };
+  const outcomeWhere = {
+    createdAt: { lt: deployedBefore },
+    NOT: { notes: "" },
+    endedOn: { not: null },
+    candidate: { is: { NOT: protectedCandidate } },
+    employer: { is: { NOT: protectedEmployer } },
+  };
+  const interviewWhere = {
+    updatedAt: { lt: deployedBefore },
+    OR: [{ staffNote: { not: "" } }, { preferredWindow: { not: "" } }],
+    candidate: { is: { NOT: protectedCandidate } },
+    employer: { is: { NOT: protectedEmployer } },
+  };
+  const draftWhere = {
+    createdAt: { lt: draftBefore },
+    NOT: { title: "Redacted draft" },
+    OR: [{ candidateId: null }, { candidate: { is: { NOT: protectedCandidate } } }],
   };
 
   const [
@@ -255,22 +381,21 @@ export async function runRetention(options?: {
     invoiceCount,
     paymentCount,
     workerFeeCount,
+    keptCandidates,
+    keptEmployers,
+    keptContracts,
+    keptInvoices,
+    keptPayments,
+    keptFees,
   ] = await Promise.all([
     prisma.enquiry.count({ where: { createdAt: { lt: enquiryBefore } } }),
     prisma.candidate.count({ where: candidateWhere }),
     prisma.auditLog.count({ where: { createdAt: { lt: auditBefore } } }),
     prisma.employer.count({ where: employerWhere }),
-    prisma.match.count({ where: { createdAt: { lt: deployedBefore }, NOT: { explanation: "" } } }),
-    prisma.placementOutcome.count({ where: { createdAt: { lt: deployedBefore }, NOT: { notes: "" } } }),
-    prisma.interviewRequest.count({
-      where: {
-        updatedAt: { lt: deployedBefore },
-        OR: [{ staffNote: { not: "" } }, { preferredWindow: { not: "" } }],
-      },
-    }),
-    prisma.marketingDraft.count({
-      where: { createdAt: { lt: draftBefore }, NOT: { title: "Redacted draft" } },
-    }),
+    prisma.match.count({ where: matchWhere }),
+    prisma.placementOutcome.count({ where: outcomeWhere }),
+    prisma.interviewRequest.count({ where: interviewWhere }),
+    prisma.marketingDraft.count({ where: draftWhere }),
     prisma.testimonialRequest.count({
       where: { status: "REQUESTED", createdAt: { lt: testimonialBefore } },
     }),
@@ -278,10 +403,24 @@ export async function runRetention(options?: {
       where: { OR: [{ expiresAt: { lt: sessionBefore } }, { revokedAt: { lt: sessionBefore } }] },
     }),
     prisma.user.count({ where: unverifiedWhere }),
-    prisma.serviceContract.count({ where: financialWhere }),
-    prisma.invoice.count({ where: financialWhere }),
-    prisma.paymentRecord.count({ where: financialWhere }),
-    prisma.workerFee.count({ where: financialWhere }),
+    prisma.serviceContract.count({ where: money.contract }),
+    prisma.invoice.count({ where: money.invoice }),
+    prisma.paymentRecord.count({ where: money.payment }),
+    prisma.workerFee.count({ where: money.workerFee }),
+    prisma.candidate.count({ where: { AND: [candidateDue, protectedCandidate] } }),
+    prisma.employer.count({ where: { AND: [employerDue, protectedEmployer] } }),
+    prisma.serviceContract.count({
+      where: { anonymisedAt: null, createdAt: { lte: financialBefore }, status: "ACTIVE" },
+    }),
+    prisma.invoice.count({
+      where: { anonymisedAt: null, createdAt: { lte: financialBefore }, status: "ISSUED" },
+    }),
+    prisma.paymentRecord.count({
+      where: { anonymisedAt: null, createdAt: { lte: financialBefore }, invoice: { status: "ISSUED" } },
+    }),
+    prisma.workerFee.count({
+      where: { anonymisedAt: null, createdAt: { lte: financialBefore }, contract: { is: { status: "ACTIVE" } } },
+    }),
   ]);
 
   const counts: RetentionCounts = {
@@ -302,9 +441,21 @@ export async function runRetention(options?: {
     workerFees: workerFeeCount,
   };
   const processed: RetentionCounts = { ...EMPTY };
+  const kept: RetentionKept = {
+    candidates: keptCandidates,
+    employers: keptEmployers,
+    serviceContracts: keptContracts,
+    invoices: keptInvoices,
+    payments: keptPayments,
+    workerFees: keptFees,
+  };
+  const maxDelete = options?.maxDelete ?? retentionMaxDeletePerRun();
   const sessions = await purgeStaleSessions(now);
+  const heldNote =
+    "Records tied to an open placement, an active contract, or an issued invoice are kept. There is no separate legal-hold flag.";
 
   if (!enforce) {
+    if (retentionMode().optedOut) warnIfRetentionDisabled();
     await prisma.embeddingCache.deleteMany({ where: { createdAt: { lt: cacheBefore } } });
     await writeAudit({
       action: "privacy.retention_dry_run",
@@ -312,6 +463,12 @@ export async function runRetention(options?: {
       entityId: now.toISOString(),
       metadata: {
         ...counts,
+        keptCandidates,
+        keptEmployers,
+        keptContracts,
+        keptInvoices,
+        keptPayments,
+        keptFees,
         purgeAudit: false,
         sessionsExpired: sessions.expired,
         sessionsRevoked: sessions.revoked,
@@ -321,27 +478,87 @@ export async function runRetention(options?: {
     return {
       asOf: now.toISOString(),
       enforced: false,
+      aborted: false,
       auditPurged: false,
       limited: Object.values(counts).some((value) => value > RETENTION_BATCH),
+      maxDelete,
       counts,
+      kept,
       processed,
       sessions,
-      note: "Dry run for personal data. Counts are records past the policy windows. Set RETENTION_ENFORCE=true to redact and delete. Financial personal data is anonymised only when enforcement is on. Object-store retries still run. Expired sessions, and revoked sessions past the retention window, are deleted on every run. See docs/retention.md.",
+      note: retentionMode().optedOut
+        ? `Dry run. RETENTION_ENFORCE=false is set in production, so personal data was not deleted or anonymised. Remove that opt-out after reviewing these counts. ${heldNote} See docs/retention.md.`
+        : `Dry run for personal data. Counts are records past the policy windows that are not held. Outside production this is the default. Production enforces unless RETENTION_ENFORCE=false. Financial personal data is anonymised only when enforcement is on. Object-store retries still run. Expired sessions, and revoked sessions past the retention window, are deleted on every run. ${heldNote} See docs/retention.md.`,
+    };
+  }
+
+  const due = retentionDestructiveTotal(counts, purgeAudit);
+  if (due > maxDelete) {
+    logEvent("error", "privacy.retention_aborted", { due, maxDelete });
+    await prisma.embeddingCache.deleteMany({ where: { createdAt: { lt: cacheBefore } } });
+    await writeAudit({
+      action: "privacy.retention_aborted",
+      entityType: "Retention",
+      entityId: now.toISOString(),
+      metadata: {
+        due,
+        maxDelete,
+        enquiries: counts.enquiries,
+        candidates: counts.candidates,
+        employers: counts.employers,
+        unverifiedAccounts: counts.unverifiedAccounts,
+        matchExplanations: counts.matchExplanations,
+        outcomeNotes: counts.outcomeNotes,
+        interviewNotes: counts.interviewNotes,
+        marketingDrafts: counts.marketingDrafts,
+        testimonials: counts.testimonials,
+        serviceContracts: counts.serviceContracts,
+        invoices: counts.invoices,
+        payments: counts.payments,
+        workerFees: counts.workerFees,
+        auditLogs: counts.auditLogs,
+        keptCandidates,
+        keptEmployers,
+        keptContracts,
+        keptInvoices,
+        keptPayments,
+        keptFees,
+        sessionsExpired: sessions.expired,
+        sessionsRevoked: sessions.revoked,
+      },
+      ip: options?.ip ?? "cron",
+    });
+    return {
+      asOf: now.toISOString(),
+      enforced: false,
+      aborted: true,
+      auditPurged: false,
+      limited: false,
+      maxDelete,
+      counts,
+      kept,
+      processed,
+      sessions,
+      note: `Enforcement aborted. ${due} records are past the window, above RETENTION_MAX_DELETE_PER_RUN (${maxDelete}). Nothing was deleted or anonymised. Review a dry run, then raise the threshold only if that total is expected. ${heldNote} See docs/retention.md.`,
     };
   }
 
   const unverifiedUsers = await prisma.user.findMany({
     where: unverifiedWhere,
-    select: { id: true, candidate: { select: { id: true, status: true } } },
+    select: { id: true, candidate: { select: { id: true } } },
     orderBy: { createdAt: "asc" },
     take: RETENTION_BATCH,
   });
+  const removedAccountIds: string[] = [];
   for (const user of unverifiedUsers) {
-    if (user.candidate && user.candidate.status !== "APPLIED") continue;
     try {
-      if (user.candidate) await prisma.candidate.delete({ where: { id: user.candidate.id } });
-      await prisma.user.delete({ where: { id: user.id } });
+      const candidateId = user.candidate?.id;
+      await prisma.$transaction(async (tx) => {
+        if (candidateId) await tx.candidate.delete({ where: { id: candidateId } });
+        await tx.user.delete({ where: { id: user.id } });
+      });
       processed.unverifiedAccounts += 1;
+      removedAccountIds.push(user.id);
     } catch {
       logEvent("error", "privacy.retention_unverified_skipped", {});
     }
@@ -368,25 +585,22 @@ export async function runRetention(options?: {
         take: RETENTION_BATCH,
       }),
       prisma.match.findMany({
-        where: { createdAt: { lt: deployedBefore }, NOT: { explanation: "" } },
+        where: matchWhere,
         select: { id: true },
         take: RETENTION_BATCH,
       }),
       prisma.placementOutcome.findMany({
-        where: { createdAt: { lt: deployedBefore }, NOT: { notes: "" } },
+        where: outcomeWhere,
         select: { id: true },
         take: RETENTION_BATCH,
       }),
       prisma.interviewRequest.findMany({
-        where: {
-          updatedAt: { lt: deployedBefore },
-          OR: [{ staffNote: { not: "" } }, { preferredWindow: { not: "" } }],
-        },
+        where: interviewWhere,
         select: { id: true },
         take: RETENTION_BATCH,
       }),
       prisma.marketingDraft.findMany({
-        where: { createdAt: { lt: draftBefore }, NOT: { title: "Redacted draft" } },
+        where: draftWhere,
         select: { id: true },
         take: RETENTION_BATCH,
       }),
@@ -397,61 +611,75 @@ export async function runRetention(options?: {
       }),
     ]);
 
+  const redactedCandidateIds: string[] = [];
+  const redactedEmployerIds: string[] = [];
   for (const row of candidates) {
     const result = await redactCandidate({ candidateId: row.id, actorId: null, ip: options?.ip ?? "cron" });
-    if (result.ok) processed.candidates += 1;
+    if (result.ok) {
+      processed.candidates += 1;
+      redactedCandidateIds.push(row.id);
+    }
   }
   for (const row of employers) {
     const result = await redactEmployer({ employerId: row.id, actorId: null, ip: options?.ip ?? "cron" });
-    if (result.ok) processed.employers += 1;
+    if (result.ok) {
+      processed.employers += 1;
+      redactedEmployerIds.push(row.id);
+    }
   }
-  if (enquiries.length) {
-    const deleted = await prisma.enquiry.deleteMany({ where: { id: { in: enquiries.map((row) => row.id) } } });
-    processed.enquiries = deleted.count;
-  }
-  if (matches.length) {
-    const updated = await prisma.match.updateMany({
-      where: { id: { in: matches.map((row) => row.id) } },
-      data: { explanation: "" },
-    });
-    processed.matchExplanations = updated.count;
-  }
-  if (outcomes.length) {
-    const updated = await prisma.placementOutcome.updateMany({
-      where: { id: { in: outcomes.map((row) => row.id) } },
-      data: { notes: "" },
-    });
-    processed.outcomeNotes = updated.count;
-  }
-  if (interviews.length) {
-    const updated = await prisma.interviewRequest.updateMany({
-      where: { id: { in: interviews.map((row) => row.id) } },
-      data: { preferredWindow: "", staffNote: "" },
-    });
-    processed.interviewNotes = updated.count;
-    await prisma.interviewFeedback.updateMany({
-      where: { interviewId: { in: interviews.map((row) => row.id) } },
-      data: { notes: "", gaps: [] },
-    });
-  }
-  if (drafts.length) {
-    const updated = await prisma.marketingDraft.updateMany({
-      where: { id: { in: drafts.map((row) => row.id) } },
-      data: { title: "Redacted draft", body: "Redacted.", cautions: "" },
-    });
-    processed.marketingDrafts = updated.count;
-  }
-  if (testimonials.length) {
-    const deleted = await prisma.testimonialRequest.deleteMany({
-      where: { id: { in: testimonials.map((row) => row.id) } },
-    });
-    processed.testimonials = deleted.count;
-  }
+  const enquiryIds = enquiries.map((row) => row.id);
+  const matchIds = matches.map((row) => row.id);
+  const outcomeIds = outcomes.map((row) => row.id);
+  const interviewIds = interviews.map((row) => row.id);
+  const draftIds = drafts.map((row) => row.id);
+  const testimonialIds = testimonials.map((row) => row.id);
+  await prisma.$transaction(async (tx) => {
+    if (enquiryIds.length) {
+      const deleted = await tx.enquiry.deleteMany({ where: { id: { in: enquiryIds } } });
+      processed.enquiries = deleted.count;
+    }
+    if (matchIds.length) {
+      const updated = await tx.match.updateMany({
+        where: { id: { in: matchIds } },
+        data: { explanation: "" },
+      });
+      processed.matchExplanations = updated.count;
+    }
+    if (outcomeIds.length) {
+      const updated = await tx.placementOutcome.updateMany({
+        where: { id: { in: outcomeIds } },
+        data: { notes: "" },
+      });
+      processed.outcomeNotes = updated.count;
+    }
+    if (interviewIds.length) {
+      const updated = await tx.interviewRequest.updateMany({
+        where: { id: { in: interviewIds } },
+        data: { preferredWindow: "", staffNote: "" },
+      });
+      processed.interviewNotes = updated.count;
+      await tx.interviewFeedback.updateMany({
+        where: { interviewId: { in: interviewIds } },
+        data: { notes: "", gaps: [] },
+      });
+    }
+    if (draftIds.length) {
+      const updated = await tx.marketingDraft.updateMany({
+        where: { id: { in: draftIds } },
+        data: { title: "Redacted draft", body: "Redacted.", cautions: "" },
+      });
+      processed.marketingDrafts = updated.count;
+    }
+    if (testimonialIds.length) {
+      const deleted = await tx.testimonialRequest.deleteMany({ where: { id: { in: testimonialIds } } });
+      processed.testimonials = deleted.count;
+    }
+  });
   const financial = await anonymiseFinancial(financialBefore, now);
-  processed.serviceContracts = financial.serviceContracts;
-  processed.invoices = financial.invoices;
-  processed.payments = financial.payments;
-  processed.workerFees = financial.workerFees;
+  processed.serviceContracts = financial.counts.serviceContracts;
+  processed.invoices = financial.counts.invoices;
+  processed.payments = financial.counts.payments;
+  processed.workerFees = financial.counts.workerFees;
   await prisma.embeddingCache.deleteMany({ where: { createdAt: { lt: cacheBefore } } });
 
   if (purgeAudit) processed.auditLogs = await purgeAuditPrefix(auditBefore, RETENTION_BATCH);
@@ -461,14 +689,26 @@ export async function runRetention(options?: {
     entityType: "Retention",
     entityId: now.toISOString(),
     metadata: {
-      enquiryCount,
-      candidateCount,
-      auditCount,
-      unverifiedAccounts: unverifiedCount,
-      processedUnverifiedAccounts: processed.unverifiedAccounts,
-      processedCandidates: processed.candidates,
-      processedEnquiries: processed.enquiries,
-      processedAuditLogs: processed.auditLogs,
+      enquiries: { count: processed.enquiries, ids: enquiryIds },
+      candidates: { count: processed.candidates, ids: redactedCandidateIds },
+      employers: { count: processed.employers, ids: redactedEmployerIds },
+      unverifiedAccounts: { count: processed.unverifiedAccounts, ids: removedAccountIds },
+      matchExplanations: { count: processed.matchExplanations, ids: matchIds },
+      outcomeNotes: { count: processed.outcomeNotes, ids: outcomeIds },
+      interviewNotes: { count: processed.interviewNotes, ids: interviewIds },
+      marketingDrafts: { count: processed.marketingDrafts, ids: draftIds },
+      testimonials: { count: processed.testimonials, ids: testimonialIds },
+      serviceContracts: { count: processed.serviceContracts, ids: financial.ids.serviceContracts },
+      invoices: { count: processed.invoices, ids: financial.ids.invoices },
+      payments: { count: processed.payments, ids: financial.ids.payments },
+      workerFees: { count: processed.workerFees, ids: financial.ids.workerFees },
+      auditLogs: processed.auditLogs,
+      keptCandidates,
+      keptEmployers,
+      keptContracts,
+      keptInvoices,
+      keptPayments,
+      keptFees,
       purgeAudit,
       sessionsExpired: sessions.expired,
       sessionsRevoked: sessions.revoked,
@@ -482,19 +722,22 @@ export async function runRetention(options?: {
     auditCount > RETENTION_BATCH ||
     employerCount > employers.length ||
     unverifiedCount > unverifiedUsers.length ||
-    contractCount > financial.serviceContracts ||
-    invoiceCount > financial.invoices ||
-    paymentCount > financial.payments ||
-    workerFeeCount > financial.workerFees;
+    contractCount > financial.counts.serviceContracts ||
+    invoiceCount > financial.counts.invoices ||
+    paymentCount > financial.counts.payments ||
+    workerFeeCount > financial.counts.workerFees;
 
   return {
     asOf: now.toISOString(),
     enforced: true,
+    aborted: false,
     auditPurged: purgeAudit,
     limited,
+    maxDelete,
     counts,
+    kept,
     processed,
     sessions,
-    note: "Due helper and household profiles were redacted. Unconfirmed accounts past the window were removed when they had no file beyond an application. Narrative fields past the deployed window were cleared. Match scores and outcome category codes were kept. Personal data on service contracts, invoices, payments, and helper fees past the financial window was anonymised. Amounts were kept. Audit rows are removed only when purge is also on, and only as a hash-chain prefix. Expired sessions, and revoked sessions past the retention window, are deleted on every run. See docs/retention.md.",
+    note: `Due helper and household profiles were redacted. Unconfirmed accounts past the window were removed when they had no file beyond an application. Narrative fields past the deployed window were cleared. Match scores and outcome category codes were kept. Personal data on service contracts, invoices, payments, and helper fees past the financial window was anonymised. Amounts were kept. ${heldNote} Audit rows are removed only when purge is also on, and only as a hash-chain prefix. Expired sessions, and revoked sessions past the retention window, are deleted on every run. See docs/retention.md.`,
   };
 }

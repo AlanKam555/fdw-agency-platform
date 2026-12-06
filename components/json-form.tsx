@@ -189,7 +189,7 @@ export function UploadForm({
       </label>
       <label className="label">
         File
-        <input className="field" type="file" name="file" accept="application/pdf,image/jpeg,image/png" required />
+        <input className="field" type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />
       </label>
       {error ? <p role="alert" className="text-sm text-[var(--danger)]">{error}</p> : null}
       <button className="btn secondary" disabled={pending} type="submit">

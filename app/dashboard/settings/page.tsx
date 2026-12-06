@@ -31,7 +31,7 @@ export default async function SettingsPage() {
         <p>Locales: {brand.locales.join(", ")}</p>
         <p>Rate limiter: {activeRateLimitDriver()}</p>
         <p>
-          Retention job: {retention.enforce ? "enforcing" : "dry run"}
+          Retention job: {retention.enforce ? "enforcing" : retention.optedOut ? "dry run (production opt-out)" : "dry run"}
           {retention.purgeAudit ? ", including aged audit rows" : ""}. Object-store retries run even on a dry run.
         </p>
         <p>

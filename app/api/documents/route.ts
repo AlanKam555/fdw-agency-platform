@@ -3,9 +3,9 @@ import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { guardRequest, json } from "@/lib/http/api";
 import {
+  acceptUpload,
   MAX_UPLOAD_BYTES,
   saveStoredObject,
-  validateUpload,
 } from "@/lib/storage/files";
 import { MAX_DOCUMENTS_PER_CANDIDATE, MAX_DOCUMENTS_PER_KIND, uploadBodyRejection } from "@/lib/storage/uploads";
 import type { DocumentKind } from "@/generated/prisma/client";
@@ -62,16 +62,16 @@ export async function POST(req: NextRequest) {
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
-  const detected = validateUpload(bytes, file.type);
-  if (!detected.ok) return json({ error: detected.error }, 400);
-  const stored = await saveStoredObject(bytes, { contentType: detected.file.contentType });
+  const accepted = await acceptUpload(bytes, file.type);
+  if (!accepted.ok) return json({ error: accepted.error }, 400);
+  const stored = await saveStoredObject(accepted.bytes, { contentType: accepted.file.contentType });
   const document = await prisma.document.create({
     data: {
       candidateId: candidate?.id,
       kind: kind as DocumentKind,
       fileName: file.name.slice(0, 120),
-      contentType: detected.file.contentType,
-      byteSize: bytes.length,
+      contentType: accepted.file.contentType,
+      byteSize: accepted.bytes.length,
       storageKey: stored.storageKey,
       sha256: stored.sha256,
       uploadedById: guard.session.sub,
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     action: "document.upload",
     entityType: "Document",
     entityId: document.id,
-    metadata: { kind, candidateId: candidate?.id ?? null, contentType: detected.file.contentType },
+    metadata: { kind, candidateId: candidate?.id ?? null, contentType: accepted.file.contentType },
     ip: guard.ip,
   });
   return json({ ok: true, id: document.id });

@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+- Portrait and other image uploads are re-encoded with sharp before they are stored. EXIF orientation is applied to the pixels, then EXIF, XMP, IPTC, ICC profiles, and embedded thumbnails are dropped. Only JPEG, PNG, and WebP that sharp can decode are accepted, with a pixel cap. `npm run images:strip-metadata` rewrites images already in storage. It is a dry run unless `--apply` is passed.
+- In production the retention job enforces unless `RETENTION_ENFORCE=false`. That opt-out logs a warning at startup and on each run. `RETENTION_MAX_DELETE_PER_RUN` (default 500) aborts a run that would change more rows. Open placements, active contracts, and issued invoices are kept. There is no separate legal-hold column.
 - `TRUSTED_PROXY_HOPS` is the number of proxies that append to `X-Forwarded-For`. The client is that many entries from the right. `0` ignores the header and uses the socket address, or `unknown`. A short list or a value that is not an IP is `unknown`. Seeing the header while the hop count is 0 logs one warning.
 - Authenticator checks have a per-user limit (`MFA_USER_LIMIT`, default 10 per `MFA_USER_WINDOW_MINUTES`, default 15) in addition to the per-user-and-IP limit. Failed authenticator and recovery codes count toward the sign-in lockout. A successful code clears it. Lockouts are audited. A locked sign-in still returns the generic email-or-password error.
 - MOM catalog entries now carry `verifiedOn` (2026-11-28) and a source URL, and still say verify against current MOM guidance. Added renewal age, medical sub-limits and co-payment, levy (integer cents), rest-day minimum, six-monthly medical examination, the SIP arrival-day refusal, and the helper agency-fee cap. A recorded helper fee above the cap is refused.
-- Service contracts, invoices, and payment records are kept for 6 years by default (`RETENTION_FINANCIAL_YEARS`), then the retention job anonymises personal text when `RETENTION_ENFORCE=true`. Amounts stay. A dry run only counts. Expired sessions are still deleted on a dry run.
+- Service contracts, invoices, and payment records are kept for 6 years by default (`RETENTION_FINANCIAL_YEARS`), then the retention job anonymises personal text when enforcement is on. Amounts stay. A dry run only counts. Expired sessions are still deleted on a dry run. In production, enforcement is the default.
 - Deployment notes stay host-neutral and add short recipes for Docker Compose, Railway, Render, Fly.io, and AWS. See [docs/deploy.md](docs/deploy.md).
 
 ## 0.6.0 — 2026-11-28

@@ -20,7 +20,8 @@
     "db:seed": "prisma generate && tsx prisma/seed.ts",
     "migrate": "prisma migrate deploy",
     "secrets:generate": "node scripts/secrets-generate.mjs",
-    "secrets:reencrypt": "tsx scripts/reencrypt-fields.ts"
+    "secrets:reencrypt": "tsx scripts/reencrypt-fields.ts",
+    "images:strip-metadata": "tsx scripts/strip-existing-image-metadata.ts"
   },
   "overrides": {
     "undici": "6.29.1",
@@ -47,6 +48,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "redis": "^5.8.2",
+    "sharp": "0.35.6",
     "zod": "^4.6.6"
   },
   "devDependencies": {

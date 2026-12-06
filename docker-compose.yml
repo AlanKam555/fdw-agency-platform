@@ -78,8 +78,11 @@ services:
       # Local demo cost. Production must use 12.
       BCRYPT_COST: ${BCRYPT_COST:-4}
       RATE_LIMIT_DRIVER: memory
-      RETENTION_ENFORCE: "false"
+      # Empty follows the environment default: dry run outside production,
+      # enforce when NODE_ENV=production. Set RETENTION_ENFORCE=false to opt out.
+      RETENTION_ENFORCE: ${RETENTION_ENFORCE:-}
       RETENTION_PURGE_AUDIT: "false"
+      RETENTION_MAX_DELETE_PER_RUN: ${RETENTION_MAX_DELETE_PER_RUN:-500}
       STORAGE_DRIVER: s3
       STORAGE_LOCAL_DIR: private
       S3_BUCKET: harbourlight

@@ -96,6 +96,7 @@ describe("retention job", () => {
       now: new Date("2026-11-26T00:00:00.000Z"),
       enforce: true,
       purgeAudit: false,
+      maxDelete: 100_000,
       ip: "test",
     });
     expect(enforced.processed.candidates).toBeGreaterThanOrEqual(1);
@@ -111,6 +112,7 @@ describe("retention job", () => {
       now: new Date("2026-11-26T00:00:00.000Z"),
       enforce: true,
       purgeAudit: true,
+      maxDelete: 100_000,
       ip: "test",
     });
     expect(purged.processed.auditLogs).toBeGreaterThanOrEqual(1);
@@ -148,6 +150,7 @@ describe("retention job", () => {
     const report = await runRetention({
       now: new Date("2026-11-26T00:00:00.000Z"),
       enforce: true,
+      maxDelete: 100_000,
       ip: "test",
     });
     expect(report.processed.unverifiedAccounts).toBeGreaterThanOrEqual(1);
@@ -234,7 +237,7 @@ describe("retention job", () => {
     expect(JSON.stringify(dry)).not.toContain("Retention Fixture");
     expect((await prisma.serviceContract.findUnique({ where: { id: old.id } }))?.notes).toBe("Retention Fixture");
 
-    await runRetention({ now: new Date("2026-11-26T00:00:00.000Z"), enforce: true, ip: "test" });
+    await runRetention({ now: new Date("2026-11-26T00:00:00.000Z"), enforce: true, maxDelete: 100_000, ip: "test" });
     const anonymised = await prisma.serviceContract.findUnique({ where: { id: old.id } });
     expect(anonymised?.title).toBe("Anonymised");
     expect(anonymised?.notes).toBe("");

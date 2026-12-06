@@ -29,7 +29,7 @@ npx prisma migrate deploy
 
 Docker Compose already does this in the `migrate` service. The app container waits for that service. It does not run `prisma migrate` itself. A failed migration should leave the previous app version running.
 
-Take a database backup before `migrate deploy`. The retention job deletes personal data when `RETENTION_ENFORCE=true`, and it deletes expired sessions even when that flag is false. Backups are the way back. This repository does not ship a backup schedule. Use the database host's backups and test a restore.
+Take a database backup before `migrate deploy`. In production the retention job deletes personal data unless `RETENTION_ENFORCE=false`. It deletes expired sessions even on a dry run. Backups are the way back. This repository does not ship a backup schedule. Use the database host's backups and test a restore.
 
 ## Object storage
 
@@ -39,6 +39,7 @@ Documents and portraits go to S3-compatible storage (`S3_BUCKET`, `S3_REGION`, `
 - Do not add a public-read policy.
 - Set default encryption. `S3_SSE` defaults to `AES256`. Use `aws:kms` with `S3_KMS_KEY_ID` when the host requires a customer key.
 - The app serves files through authenticated routes or short-lived signed links. A public bucket bypasses that.
+- JPEG, PNG, and WebP uploads are re-encoded before they are stored. EXIF orientation is applied, then metadata is dropped. Images already in the bucket keep their original metadata until `npm run images:strip-metadata` is run. It prints a dry-run report. Pass `--apply` only after that report looks right. Do not point it at a database you have not backed up.
 
 Local Compose uses MinIO on `127.0.0.1` only. That is not the production bucket.
 
@@ -63,7 +64,7 @@ See [auth.md](auth.md). Defaults:
 
 `BOT_PROTECTION` is `off`, `turnstile`, or `hcaptcha`. When a provider is selected, the form fails closed if the provider secret is missing or the check fails.
 
-`RETENTION_ENFORCE` defaults to false. The job then reports personal-data counts and does not redact them. Set it to `true` only after you accept the windows in [retention.md](retention.md). `RETENTION_PURGE_AUDIT` defaults to false. Expired and revoked sessions are deleted on every run, including a dry run.
+In production the retention job enforces when `RETENTION_ENFORCE` is unset. Set `RETENTION_ENFORCE=false` for a dry run. That logs a warning at startup and on every run, and skips deletion and anonymisation. Outside production the job stays a dry run unless `RETENTION_ENFORCE=true`. Run a dry run and read the counts before the first enforced run. `RETENTION_MAX_DELETE_PER_RUN` (default 500) aborts an enforced run that would change more rows than that. Raise it only after the dry-run total is expected. `RETENTION_PURGE_AUDIT` defaults to false. Expired and revoked sessions are deleted on every run, including a dry run. See [retention.md](retention.md).
 
 `REMINDERS_SEND` defaults to false. The reminder cron lists work and does not send mail until this is `true`.
 
@@ -85,7 +86,7 @@ PDPA windows in `lib/privacy/policy.ts` (`HL-PDPA-2026-11`) are product defaults
 | Unconfirmed accounts | 14 days |
 | Service contracts, invoices, and payments | 6 years (`RETENTION_FINANCIAL_YEARS`) |
 
-Confirm them against the agency's own retention schedule and current PDPC guidance before setting `RETENTION_ENFORCE=true`.
+Confirm them against the agency's own retention schedule and current PDPC guidance before the first enforced run. In production, leave `RETENTION_ENFORCE` unset only after that review. `RETENTION_ENFORCE=false` opts out.
 
 ## Choosing a host
 

@@ -13,7 +13,7 @@ const nextConfig = {
   poweredByHeader: false,
   // The generated client is compiled with the app. Keep the driver and its
   // adapter outside the bundle so Node resolves pg from node_modules.
-  serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg"],
+  serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg", "sharp"],
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   turbopack: {
     rules: {

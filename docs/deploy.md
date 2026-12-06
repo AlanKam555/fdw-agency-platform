@@ -53,7 +53,7 @@ See [auth.md](auth.md). Defaults:
 | `SESSION_IDLE_PORTAL_MINUTES` | 720 | Employer and helper idle timeout. Clamped to 30–1440. |
 | `SESSION_REVOKED_RETENTION_HOURS` | 24 | How long a revoked session row is kept. |
 
-`TRUSTED_PROXY_HOPS` defaults to `0`. The client address is then the rightmost `X-Forwarded-For` value. Set the hop count to the number of proxies you operate. Set `CLIENT_IP_HEADER` when the platform puts the client address in its own header. A wrong hop count lets a caller pick the address used for lockout and audit.
+`TRUSTED_PROXY_HOPS` defaults to `0`. That means no proxy is trusted: `X-Forwarded-For` is ignored, and the client address is the socket address, or `unknown` when the process cannot see one. The first time a request still sends `X-Forwarded-For` while the hop count is 0, the process logs one warning. Set the hop count to the number of proxies you operate that append to `X-Forwarded-For`. The client is that many entries from the right. A list shorter than the hop count, or a value that is not an IPv4 or IPv6 address, is `unknown` so a caller cannot choose the address used for lockout and audit. Set `CLIENT_IP_HEADER` when the platform puts the client address in its own header. A wrong hop count still lets a caller pick that address.
 
 ## Lockout counters
 

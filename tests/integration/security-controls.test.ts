@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/security/passwords";
@@ -7,17 +7,21 @@ import { POST as login } from "@/app/api/auth/login/route";
 import { PATCH as staffUsers } from "@/app/api/staff/users/route";
 import { GET as download, POST as issueLink } from "@/app/api/documents/[id]/route";
 import { proxy } from "@/proxy";
-import { beginTotpSetup, confirmTotpSetup, currentTotp, decryptTotpSecret } from "@/lib/security/totp";
+import { accountFailureKey, LOCKOUT_LOCK_AFTER } from "@/lib/security/lockout";
+import { readFailureCount } from "@/lib/security/rate-limit";
+import { beginTotpSetup, confirmTotpSetup, currentTotp, decryptTotpSecret, encryptTotpSecret } from "@/lib/security/totp";
+import { generateSecret } from "otplib";
 import { saveStoredObject, setBlobStoreForTests, type BlobStore } from "@/lib/storage/files";
 
 const stamp = `${Date.now()}`;
 const adminEmail = `sec-admin-${stamp}@harbourlight.example`;
 const staffEmail = `sec-staff-${stamp}@harbourlight.example`;
+const mfaEmail = `sec-mfa-${stamp}@harbourlight.example`;
 const password = "Harbourlight-Dev-1";
 
 async function cleanup() {
   await prisma.user.deleteMany({
-    where: { email: { in: [adminEmail, staffEmail, `sec-fast-${stamp}@harbourlight.example`] } },
+    where: { email: { in: [adminEmail, staffEmail, mfaEmail, `sec-fast-${stamp}@harbourlight.example`] } },
   });
 }
 
@@ -100,6 +104,12 @@ describe("revocable sessions", () => {
 
 describe("sign-in protection", () => {
   it("locks an account with the same error and then requires a one-time code", async () => {
+    const previousHops = process.env.TRUSTED_PROXY_HOPS;
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    onTestFinished(() => {
+      if (previousHops === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = previousHops;
+    });
     process.env.LOCKOUT_DELAY_CAP_MS = "0";
     const staff = await prisma.user.create({
       data: {
@@ -226,6 +236,81 @@ describe("sign-in protection", () => {
     );
     expect(blocked.status).toBe(403);
     expect((await blocked.json()).code).toBe("mfa_setup_required");
+  });
+
+  it("locks on authenticator failures without a different password error", async () => {
+    const previousHops = process.env.TRUSTED_PROXY_HOPS;
+    const previousLimit = process.env.MFA_USER_LIMIT;
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    process.env.MFA_USER_LIMIT = "40";
+    process.env.LOCKOUT_DELAY_CAP_MS = "0";
+    onTestFinished(() => {
+      if (previousHops === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = previousHops;
+      if (previousLimit === undefined) delete process.env.MFA_USER_LIMIT;
+      else process.env.MFA_USER_LIMIT = previousLimit;
+    });
+    const secret = generateSecret();
+    const user = await prisma.user.create({
+      data: {
+        email: mfaEmail,
+        name: "MFA Lock",
+        role: "STAFF",
+        passwordHash: await hashPassword(password),
+        emailVerifiedAt: new Date(),
+        totpSecretEnc: encryptTotpSecret(secret),
+        totpEnabledAt: new Date(),
+      },
+    });
+    async function attempt(body: Record<string, string>, ip: string) {
+      return login(
+        new NextRequest("http://localhost:3000/api/auth/login", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+            cookie: "hl_csrf=csrf-token-value-32-characters",
+            "x-csrf-token": "csrf-token-value-32-characters",
+            "x-forwarded-for": ip,
+          },
+          body: JSON.stringify({ csrf: "csrf-token-value-32-characters", ...body }),
+        }),
+      );
+    }
+    const now = Date.now();
+    const banned = new Set([currentTotp(secret, now - 30_000), currentTotp(secret, now), currentTotp(secret, now + 30_000)]);
+    let bad = "000000";
+    if (banned.has(bad)) bad = "111111";
+    for (let n = 1; n <= 3; n += 1) {
+      const failed = await attempt({ email: mfaEmail, password, code: bad }, `203.0.113.${n}`);
+      expect(failed.status).toBe(401);
+      expect(await failed.json()).toMatchObject({ error: "Invalid authentication code.", mfa: "totp" });
+    }
+    const signedIn = await attempt({ email: mfaEmail, password, code: currentTotp(secret) }, "203.0.113.4");
+    expect(signedIn.status).toBe(200);
+    expect((await readFailureCount(accountFailureKey(mfaEmail))).count).toBe(0);
+    for (let n = 1; n <= LOCKOUT_LOCK_AFTER; n += 1) {
+      const failed = await attempt({ email: mfaEmail, password, code: bad }, `198.51.100.${n}`);
+      expect(failed.status).toBe(401);
+      const body = await failed.json();
+      expect(body.error).toBe("Invalid authentication code.");
+      expect(body.mfa).toBe("totp");
+    }
+    const wrongPassword = await attempt({ email: mfaEmail, password: "wrong-password" }, "198.51.100.20");
+    const wrongBody = await wrongPassword.json();
+    expect(wrongPassword.status).toBe(401);
+    expect(wrongBody.error).toBe("Invalid email or password.");
+    expect(wrongBody.mfa).toBeUndefined();
+    const rightPassword = await attempt({ email: mfaEmail, password, code: currentTotp(secret) }, "198.51.100.21");
+    const rightBody = await rightPassword.json();
+    expect(rightPassword.status).toBe(401);
+    expect(rightBody.error).toBe("Invalid email or password.");
+    expect(rightBody.mfa).toBeUndefined();
+    const audited = await prisma.auditLog.findFirst({
+      where: { action: "auth.lockout", actorId: user.id },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(audited?.metadata).toMatchObject({ via: "mfa", factor: "totp" });
   });
 });
 

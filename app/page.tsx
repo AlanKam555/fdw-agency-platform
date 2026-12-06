@@ -5,7 +5,7 @@ import { brand } from "@/config/brand";
 import { AGENCY, services, testimonials } from "@/content/site";
 import { t, type MessageKey } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/request";
-import { employmentAgencyJsonLd } from "@/lib/seo/structured-data";
+import { employmentAgencyJsonLd, jsonLdScript } from "@/lib/seo/structured-data";
 import { listPublicHelpers } from "@/lib/services/candidates";
 import { skillLabel } from "@/lib/labels";
 
@@ -119,7 +119,7 @@ export default async function HomePage() {
         <script
           type="application/ld+json"
           nonce={nonce}
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
         />
       ) : null}
     </div>

@@ -19,6 +19,16 @@ export type AgencyStructuredInput = {
  * The fictional Harbourlight deployment publishes nothing: the address, phone,
  * email, and licence on that deployment are placeholders.
  */
+/** Serialises JSON-LD so `<`, `>`, and `&` cannot break out of the script tag. */
+export function jsonLdScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 export function employmentAgencyJsonLd(input: AgencyStructuredInput): Record<string, unknown> | null {
   if (input.fictionalDemo) return null;
   const name = input.legalName.trim() || input.name.trim();

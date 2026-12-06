@@ -10,17 +10,21 @@ export function UserActions({
   userId,
   disabled,
   sessions,
+  self = false,
 }: {
   userId: string;
   disabled: boolean;
   sessions: SessionRow[];
+  self?: boolean;
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [password, setPassword] = useState("");
 
   async function send(body: Record<string, string>) {
     setError("");
+    setMessage("");
     const response = await fetch("/api/staff/users", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -35,6 +39,7 @@ export function UserActions({
       router.push(result.next);
       return;
     }
+    if (body.action === "send_password_reset") setMessage("Reset link sent.");
     router.refresh();
   }
 
@@ -51,7 +56,13 @@ export function UserActions({
         <button className="button" type="button" onClick={() => send({ action: "sign_out_everywhere", userId })}>
           Sign out everywhere
         </button>
+        {!disabled && !self ? (
+          <button className="btn" type="button" onClick={() => send({ action: "send_password_reset", userId })}>
+            Email a reset link
+          </button>
+        ) : null}
       </div>
+      {message ? <p className="text-sm">{message}</p> : null}
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {

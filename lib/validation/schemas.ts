@@ -70,6 +70,17 @@ export const passwordChangeSchema = z.object({
   nextPassword: passwordSchema,
 });
 
+export const passwordResetRequestSchema = z.object({
+  email,
+});
+
+export const passwordResetConfirmSchema = z.object({
+  token: z.string().min(1).max(200),
+  password: z.string().min(1).max(200),
+  code: z.string().max(12).optional().or(z.literal("")),
+  recoveryCode: z.string().max(64).optional().or(z.literal("")),
+});
+
 export const staffActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("disable"), userId: z.string().min(1).max(40) }),
   z.object({ action: z.literal("sign_out_everywhere"), userId: z.string().min(1).max(40) }),
@@ -78,6 +89,7 @@ export const staffActionSchema = z.discriminatedUnion("action", [
     userId: z.string().min(1).max(40),
     password: passwordSchema,
   }),
+  z.object({ action: z.literal("send_password_reset"), userId: z.string().min(1).max(40) }),
   z.object({ action: z.literal("revoke_session"), sessionId: z.string().min(1).max(40) }),
   z.object({
     action: z.literal("reset_totp"),

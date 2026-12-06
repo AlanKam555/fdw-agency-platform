@@ -5,3 +5,4 @@ process.env.BCRYPT_COST ??= "4";
 process.env.STORAGE_DRIVER ??= "local";
 process.env.STORAGE_LOCAL_DIR ??= "test-private";
 process.env.DATABASE_URL ??= "postgresql://postgres:postgres@localhost:5432/harbourlight_test";
+process.env.PASSWORD_RESET_FLOOR_MS ??= "0";

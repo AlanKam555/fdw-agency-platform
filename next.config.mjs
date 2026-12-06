@@ -24,7 +24,15 @@ const nextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    const resetPageHeaders = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Cache-Control", value: "private, no-store" },
+    ];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/forgot-password", headers: resetPageHeaders },
+      { source: "/reset-password", headers: resetPageHeaders },
+    ];
   },
 };
 

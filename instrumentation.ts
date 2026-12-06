@@ -8,10 +8,12 @@ export async function register() {
   const { assignmentRequired } = await import("./lib/security/access-control");
   const { warnBotProtection } = await import("./lib/security/bot-protection");
   const { warnSecurityAlerts } = await import("./lib/security/alerts");
+  const { warnIfPasswordResetDisabled } = await import("./lib/security/password-reset");
   assertProductionSecrets();
   assertStorageReady();
   warnIfRetentionDisabled();
   assignmentRequired();
   warnBotProtection();
   warnSecurityAlerts();
+  warnIfPasswordResetDisabled();
 }

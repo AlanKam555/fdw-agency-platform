@@ -1,4 +1,5 @@
 import { purgeStaleSessions, type SessionPurgeCounts } from "@/lib/auth/session-purge";
+import { purgeSpentPasswordResetTokens } from "@/lib/security/password-reset";
 import type { CandidateStatus } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
@@ -451,6 +452,7 @@ export async function runRetention(options?: {
   };
   const maxDelete = options?.maxDelete ?? retentionMaxDeletePerRun();
   const sessions = await purgeStaleSessions(now);
+  await purgeSpentPasswordResetTokens(now);
   const heldNote =
     "Records tied to an open placement, an active contract, or an issued invoice are kept. There is no separate legal-hold flag.";
 

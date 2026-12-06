@@ -98,7 +98,8 @@ export async function guardRequest(
 
   let session: SessionPayload | null = null;
   const cookie = req.cookies.get(SESSION_COOKIE)?.value;
-  if (cookie) {
+  const skipSession = req.nextUrl.pathname.startsWith("/api/auth/password-reset");
+  if (cookie && !skipSession) {
     let resolved: Awaited<ReturnType<typeof resolveRequestSession>>;
     try {
       resolved = await resolveRequestSession(cookie);

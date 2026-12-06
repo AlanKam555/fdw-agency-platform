@@ -39,7 +39,7 @@ Pages under `app/` are the public site, the helper portal, the employer portal, 
 | `lib/services` | Use cases: accounts, applications, employers, matching, MOM packs, reminders, outcomes, marketing, redaction |
 | `lib/matching` | Deterministic score, weights, explanation facts, fairness audit, outcome suggestions |
 | `lib/mom` | Eligibility, checklist, dates, public-holiday adjustments, rule review, PDF |
-| `lib/email` | Console, SMTP, Resend, and SES drivers, plus signed unsubscribe tokens |
+| `lib/email` | Console, SMTP, Resend, and SES drivers, plus signed unsubscribe tokens. Password reset uses this driver and stays off in production when none can deliver. |
 | `lib/reminders` | Reminder types, due dates, and the dry-run or send job |
 | `lib/ai` | Provider list, fallback chain, budgets, prompt guard |
 | `lib/security` | Passwords, CSRF, CSP, rate limit, RBAC |

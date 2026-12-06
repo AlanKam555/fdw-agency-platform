@@ -1,5 +1,7 @@
+import { botProtectionMode } from "@/lib/security/bot-protection";
+
 function botHosts(): { script: string; frame: string; connect: string } | null {
-  const mode = process.env.BOT_PROTECTION?.trim().toLowerCase();
+  const mode = botProtectionMode();
   if (mode === "turnstile") {
     return {
       script: "https://challenges.cloudflare.com",

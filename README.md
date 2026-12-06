@@ -135,7 +135,7 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `TRUSTED_PROXY_HOPS` | How many proxies append to X-Forwarded-For. Default 0 ignores that header |
 | `CLIENT_IP_HEADER` | Optional platform IP header. Used only when that header is present |
 | `EMAIL_VERIFY_HOURS` | Confirmation link lifetime. Default 24 |
-| `BOT_PROTECTION` | `off`, `turnstile`, or `hcaptcha`. Off does not block forms |
+| `BOT_PROTECTION` | Production defaults to `turnstile` when unset. `off`, `false`, or `0` opts out and logs a warning. Development stays off when unset. A selected provider fails closed without its secret |
 | `EMAIL_DRIVER` | `console` (default), `smtp`, `resend`, or `ses` |
 | `EMAIL_FROM` | From address for SMTP, and the fallback for Resend and SES |
 | `REMINDERS_SEND` | `true` sends. Anything else is a dry run |
@@ -163,6 +163,7 @@ The app binds to `0.0.0.0` and the platform port. No background worker is requir
 | `STAFF_ASSIGNMENT_REQUIRED` | Default on (unset counts as on). `false` opts out and logs a warning. When on, staff can reveal helper files and household NRIC only for assigned helpers. Admins are exempt |
 | `REVEAL_HOURLY_QUOTA` / `REVEAL_DAILY_QUOTA` | Sensitive-field reveals per staff user. Defaults 15 and 40 |
 | `DOWNLOAD_HOURLY_QUOTA` / `DOWNLOAD_DAILY_QUOTA` | Document downloads per staff user. Defaults 30 and 80 |
+| `SECURITY_ALERTS` | On unless `off`, `false`, or `0`. The opt-out logs a warning. Production without a webhook logs that alerts stay local and does not exit |
 | `ALERT_WEBHOOK_URL` | Optional Slack or generic webhook for quota, MFA, and lockout anomalies |
 | `MFA_FAIL_HOURLY_ALERT` / `LOCKOUT_HOURLY_ALERT` | Hourly counts that fire one anomaly alert. Defaults 10 and 8 |
 | `AUDIT_SINK` | Empty, `webhook`, or `s3`. Copies each new audit row. A failure does not block the action |

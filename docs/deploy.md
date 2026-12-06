@@ -74,7 +74,9 @@ Built-in default model names are allowed. Set `AI_ALLOWED_MODELS` before using a
 
 ## Bot protection and jobs
 
-`BOT_PROTECTION` is `off`, `turnstile`, or `hcaptcha`. When a provider is selected, the form fails closed if the provider secret is missing or the check fails.
+`BOT_PROTECTION` defaults to `turnstile` in production when it is unset. `off`, `false`, or `0` opts out and logs `bot.protection_off`. Development stays off when it is unset. A selected provider fails closed when its secret or the form token is missing. A missing secret logs `bot.protection_unconfigured` at startup and does not exit. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, or `HCAPTCHA_SITE_KEY` and `HCAPTCHA_SECRET_KEY`, before public forms should succeed.
+
+`SECURITY_ALERTS` is on unless it is `off`, `false`, or `0`. The opt-out logs `security.alerts_off`. Without `ALERT_WEBHOOK_URL`, production logs `security.alerts_local_only` and keeps the local anomaly log. It does not exit.
 
 In production the retention job enforces when `RETENTION_ENFORCE` is unset. Set `RETENTION_ENFORCE=false` for a dry run. That logs a warning at startup and on every run, and skips deletion and anonymisation. Outside production the job stays a dry run unless `RETENTION_ENFORCE=true`. Run a dry run and read the counts before the first enforced run. `RETENTION_MAX_DELETE_PER_RUN` (default 500) aborts an enforced run that would change more rows than that. Raise it only after the dry-run total is expected. `RETENTION_PURGE_AUDIT` defaults to false. Expired and revoked sessions are deleted on every run, including a dry run. See [retention.md](retention.md).
 

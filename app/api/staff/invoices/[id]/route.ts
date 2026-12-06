@@ -17,5 +17,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     ip: guard.ip,
   });
   if (!result.ok) return json({ error: result.error }, result.status);
+  if ("pending" in result && result.pending) {
+    return json({
+      ok: true,
+      pending: true,
+      approvalId: result.approvalId,
+      payloadHash: result.payloadHash,
+      payload: result.payload,
+      note: result.note,
+    });
+  }
   return json({ ok: true, note: "Invoice updated." });
 }

@@ -8,6 +8,7 @@ const STAFF = [
   ["/dashboard/candidates/new", "Intake"],
   ["/dashboard/employers", "Employers"],
   ["/dashboard/contracts", "Contracts"],
+  ["/dashboard/billing/approvals", "Approvals"],
   ["/dashboard/enquiries", "Enquiries"],
   ["/dashboard/matching", "Matching"],
   ["/dashboard/outcomes", "Outcomes"],

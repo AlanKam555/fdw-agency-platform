@@ -64,6 +64,7 @@ A click-by-click tour of the demo is in [docs/demo.md](docs/demo.md). There is n
 - Marketing drafts for several channels and seven languages, campaign slots, UTM links, a funnel count, and testimonial requests. A compliance check blocks approval when the licence number, a personnel number, or prohibited wording is missing. Nothing is posted to a social network
 - AI providers: OpenAI, Anthropic, Google, xAI, Mistral, Groq, DeepSeek, Azure OpenAI, Amazon Bedrock, OpenRouter, and an OpenAI-compatible endpoint. Each feature has an ordered fallback. Usage is logged without the prompt text
 - MOM checklist, reminders, and PDF. No Singpass or CorpPass automation
+- Staff invoices and recorded payments. Issuing, voiding, reopening, recording a payment, and changing a fee after an invoice is issued wait for a second person. See [docs/billing-approvals.md](docs/billing-approvals.md)
 
 Fairness rules are in [docs/matching-fairness.md](docs/matching-fairness.md). MOM citations are in [docs/mom-rules.md](docs/mom-rules.md). Personal data handling is in [docs/pdpa.md](docs/pdpa.md). The threat model is in [SECURITY.md](SECURITY.md). The layout of the code is in [docs/architecture.md](docs/architecture.md).
 

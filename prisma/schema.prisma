@@ -134,6 +134,8 @@ model User {
   approvedDocuments   Document[] @relation("documentApprover")
   rejectedDocuments   Document[] @relation("documentRejector")
   assignments         StaffAssignment[]
+  billingApprovalsMade    BillingApproval[] @relation("billingMaker")
+  billingApprovalsChecked BillingApproval[] @relation("billingChecker")
 }
 
 model EmailVerification {
@@ -666,6 +668,21 @@ enum RecordedPaymentMethod {
   OTHER
 }
 
+enum BillingApprovalAction {
+  INVOICE_ISSUE
+  INVOICE_VOID
+  INVOICE_REOPEN
+  CONTRACT_FEE
+  PAYMENT_RECORD
+}
+
+enum BillingApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
 // Record-keeping only. Amounts are integer cents. No card numbers, no processor tokens.
 model ServiceContract {
   id          String         @id @default(cuid())
@@ -711,6 +728,36 @@ model Invoice {
   @@index([contractId])
   @@index([createdAt])
   @@index([anonymisedAt])
+}
+
+/// Four-eyes hold for an invoice, payment, or contract-fee change.
+/// The payload is the immutable request. The hash is what the checker must echo.
+model BillingApproval {
+  id           String                 @id @default(cuid())
+  action       BillingApprovalAction
+  status       BillingApprovalStatus  @default(PENDING)
+  makerId      String
+  maker        User                   @relation("billingMaker", fields: [makerId], references: [id], onDelete: Restrict)
+  checkerId    String?
+  checker      User?                  @relation("billingChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+  employerId   String
+  entityType   String
+  entityId     String
+  amountCents  Int
+  payload      Json
+  payloadHash  String
+  summary      Json
+  reason       String                 @default("")
+  breakGlass   Boolean                @default(false)
+  expiresAt    DateTime
+  decidedAt    DateTime?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@index([status, expiresAt])
+  @@index([makerId, status])
+  @@index([employerId])
+  @@index([entityType, entityId, status])
 }
 
 model PaymentRecord {

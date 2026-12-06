@@ -16,6 +16,18 @@ export default async function ContractDetailPage({ params }: { params: Promise<{
     },
   });
   if (!contract) notFound();
+  const invoiceIds = contract.invoices.map((invoice) => invoice.id);
+  const pending = await prisma.billingApproval.findMany({
+    where: {
+      status: "PENDING",
+      OR: [
+        { entityType: "ServiceContract", entityId: contract.id },
+        ...(invoiceIds.length > 0 ? [{ entityType: "Invoice", entityId: { in: invoiceIds } }] : []),
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, action: true, summary: true },
+  });
 
   return (
     <div className="grid gap-6">
@@ -33,6 +45,19 @@ export default async function ContractDetailPage({ params }: { params: Promise<{
           </Link>
         </p>
         {contract.notes ? <p className="mt-2 max-w-2xl text-sm">{contract.notes}</p> : null}
+        {pending.length > 0 ? (
+          <div className="mt-3 grid gap-2 text-sm">
+            {pending.map((item) => (
+              <p key={item.id}>
+                Waiting for approval: {item.action}
+                {Array.isArray(item.summary) ? ` · ${item.summary.filter((line) => typeof line === "string").join(" · ")}` : ""}.{" "}
+                <Link className="underline" href="/dashboard/billing/approvals">
+                  Open approvals
+                </Link>
+              </p>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <section className="card p-5">
